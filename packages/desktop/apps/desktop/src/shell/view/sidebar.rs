@@ -425,6 +425,12 @@ fn contents(s: &App, p: &Pal, top: f32, peek_shown: bool, inputs: impl std::hash
             })
         })
         .children(crate::plugin_host::sidebar_items(s, p))
+        .children(option_env!("OPENCODE_RUNE_DEV_LABEL").map(|label| {
+            let font = TextStyle::new(11.0, 440.0).lh(16.0);
+            row().key("sidebar-build-info").w_full().mt(8.0).px(8.0).center_y()
+                .help(label)
+                .child(text(label).font(font).color(p.faint).shrink().min_w(0.0).truncate())
+        }))
 }
 
 /// Native sidebar header row (macOS/Linux side tabs), isolated in its own `"sidebar-header"`
