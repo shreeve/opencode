@@ -8,6 +8,8 @@ use super::*;
 use crate::layout_state::SidebarPeekState;
 use opencode_i18n::t;
 
+#[cfg(not(target_arch = "wasm32"))]
+mod build_info;
 mod dock;
 pub(crate) mod list_stamp;
 mod peek_chrome;
@@ -312,6 +314,8 @@ pub(super) fn region_inputs(s: &App, p: &Pal) -> impl std::hash::Hash {
             opencode_ui::style::settled_software(),
             hover_none,
             touch_buckets,
+            #[cfg(not(target_arch = "wasm32"))]
+            build_info::version(),
         ),
         chrome(),
         opencode_i18n::locale().id(),
@@ -425,12 +429,13 @@ fn contents(s: &App, p: &Pal, top: f32, peek_shown: bool, inputs: impl std::hash
             })
         })
         .children(crate::plugin_host::sidebar_items(s, p))
-        .children(option_env!("OPENCODE_RUNE_DEV_LABEL").map(|label| {
-            let font = TextStyle::new(11.0, 440.0).lh(16.0);
-            row().key("sidebar-build-info").w_full().mt(8.0).px(8.0).center_y()
-                .help(label)
-                .child(text(label).font(font).color(p.faint).shrink().min_w(0.0).truncate())
-        }))
+        .children({
+            #[cfg(not(target_arch = "wasm32"))]
+            let footer = build_info::footer(p);
+            #[cfg(target_arch = "wasm32")]
+            let footer = None::<El>;
+            footer
+        })
 }
 
 /// Native sidebar header row (macOS/Linux side tabs), isolated in its own `"sidebar-header"`
