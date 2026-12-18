@@ -8,7 +8,7 @@ mod sections;
 use std::cmp::Ordering;
 use std::rc::Rc;
 
-use opencode_feature_settings::new_navigation::{GroupBy, NavigationSettings};
+use opencode_feature_settings::new_navigation::{GroupBy, NavigationSettings, SidebarSort};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::nav_key_in;
@@ -237,8 +237,17 @@ pub fn project(input: &ViewInput, settings: &NavigationSettings, prev: Option<&L
     };
 
     let flatten = FlattenCtx { input, children: &children, must_show: &must_show, listed_below: &listed_below, cmp_recent: &cmp_recent };
+    // Resolve the displayed titles once per projection, including the localized untitled fallback.
+    let titles = (settings.sidebar_sort == SidebarSort::Alphabetic)
+        .then(|| input.sessions.iter().map(|s| crate::tabs::tab_title_cow(&s.title)).collect::<Vec<_>>());
     let build_entries = |mut list: Vec<usize>, sort: &dyn Fn(&usize, &usize) -> Ordering| -> Vec<SessionEntry> {
-        list.sort_unstable_by(sort);
+        if let Some(titles) = &titles {
+            list.sort_unstable_by(|&a, &b| {
+                rune::text::compare_names(&titles[a], &titles[b]).then_with(|| input.sessions[a].key.cmp(&input.sessions[b].key))
+            });
+        } else {
+            list.sort_unstable_by(sort);
+        }
         flatten.flatten_roots(list)
     };
 
@@ -331,7 +340,7 @@ pub fn project(input: &ViewInput, settings: &NavigationSettings, prev: Option<&L
             }
             // Questions, then approvals, then failed and unread, each newest first.
             let tier = |k: Status| if k == Status::Question { 0 } else { 1 };
-            needs.sort_unstable_by(|&a, &b| match (requests.get(&a), requests.get(&b)) {
+            let cmp_needs = |&a: &usize, &b: &usize| match (requests.get(&a), requests.get(&b)) {
                 (Some(ra), Some(rb)) => tier(ra.kind)
                     .cmp(&tier(rb.kind))
                     .then(rb.since.cmp(&ra.since))
@@ -339,8 +348,8 @@ pub fn project(input: &ViewInput, settings: &NavigationSettings, prev: Option<&L
                 (Some(_), None) => Ordering::Less,
                 (None, Some(_)) => Ordering::Greater,
                 (None, None) => cmp_recent(&a, &b),
-            });
-            specs.push(Spec::sessions("status:needs-you", SectionKind::Group, Some(SectionHeading::Status(StatusBucket::NeedsYou)), flatten.flatten_roots(needs)));
+            };
+            specs.push(Spec::sessions("status:needs-you", SectionKind::Group, Some(SectionHeading::Status(StatusBucket::NeedsYou)), build_entries(needs, &cmp_needs)));
             specs.push(Spec::sessions("status:running", SectionKind::Group, Some(SectionHeading::Status(StatusBucket::Running)), build_entries(run, &cmp_started)));
             specs.push(Spec::sessions("status:idle", SectionKind::Group, Some(SectionHeading::Status(StatusBucket::Idle)), build_entries(idle, &cmp_recent)));
         }
