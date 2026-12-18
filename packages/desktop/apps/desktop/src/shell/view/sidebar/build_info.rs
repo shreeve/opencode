@@ -2,13 +2,16 @@
 use super::*;
 use crate::popup::{self, Item, Menu, MenuButton as _};
 use serde::Deserialize;
-use std::sync::{Arc, Mutex, OnceLock, atomic::{AtomicU64, Ordering}};
+use std::sync::{Arc, Mutex, Once, OnceLock, Weak, atomic::{AtomicU64, Ordering}};
+use std::time::Duration;
 
 const REPO: &str = "https://github.com/anomalyco/opencode";
 const ANCHOR: &str = "sidebar-build-info";
+const INTERVAL: Duration = Duration::from_secs(10 * 60);
 // All windows run the same binary. Share one upstream snapshot and one in-flight request.
 static CHECK: Mutex<Check> = Mutex::new(Check { phase: Phase::Idle, latest: None });
 static VERSION: AtomicU64 = AtomicU64::new(0);
+static WINDOWS: Mutex<Vec<Weak<dyn Fn() + Send + Sync>>> = Mutex::new(Vec::new());
 
 pub(super) fn version() -> u64 {
     if option_env!("OPENCODE_RUNE_DEV_INFO").is_some() { VERSION.load(Ordering::Acquire) } else { 0 }
@@ -119,12 +122,42 @@ fn fetch(base: &str) -> Option<Upstream> {
     })
 }
 
-fn refresh(s: &App, base: &'static str) {
+fn build() -> Option<&'static Build> {
+    static BUILD: OnceLock<Option<Build>> = OnceLock::new();
+    let raw = option_env!("OPENCODE_RUNE_DEV_INFO")?;
+    BUILD.get_or_init(|| serde_json::from_str(raw).ok()).as_ref()
+}
+
+fn subscribe(s: &App) {
+    if let Some(wake) = s.waker.as_ref() {
+        let mut windows = WINDOWS.lock().unwrap_or_else(|e| e.into_inner());
+        let current = Arc::downgrade(wake);
+        windows.retain(|w| w.strong_count() > 0 && !w.ptr_eq(&current));
+        windows.push(current);
+    }
+}
+
+pub(crate) fn start(s: &App) {
+    static START: Once = Once::new();
+    let Some(build) = build() else { return };
+    subscribe(s);
+    START.call_once(|| periodic(&build.base));
+}
+
+fn periodic(base: &'static str) {
+    // Rearm independently of the network result and any overlapping manual check.
+    if let Err(err) = rune::task::spawn_after("build-info-timer", INTERVAL, move || periodic(base)) {
+        eprintln!("Could not schedule the next build information check: {err}");
+    }
+    refresh(base);
+}
+
+fn refresh(base: &'static str) {
     if !step(Event::Request) { return; }
-    let wake = (*s.waker).clone();
     if rune::task::spawn("build-info", move || {
         step(Event::Finished(fetch(base).map(Arc::new)));
-        if let Some(wake) = wake { wake(); }
+        let windows = WINDOWS.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        for wake in windows.iter().filter_map(Weak::upgrade) { wake(); }
     }).is_err() {
         step(Event::Finished(None));
     }
@@ -178,7 +211,10 @@ fn open(s: &mut App, tx: &mut Tx, build: &'static Build) {
             Some("release") => release.map_or_else(|| format!("{REPO}/releases/latest"), |v| format!("{REPO}/releases/tag/{v}")),
             Some("compare") => compare,
             Some("copy") => { tx.copy(build.head.clone()); return; }
-            Some("check") => return refresh(s, &build.base),
+            Some("check") => {
+                subscribe(s);
+                return refresh(&build.base);
+            }
             _ => return,
         };
         crate::open_in::open_external(tx, &url);
@@ -186,9 +222,7 @@ fn open(s: &mut App, tx: &mut Tx, build: &'static Build) {
 }
 
 pub(super) fn footer(p: &Pal) -> Option<El> {
-    static BUILD: OnceLock<Option<Build>> = OnceLock::new();
-    let raw = option_env!("OPENCODE_RUNE_DEV_INFO")?;
-    let build = BUILD.get_or_init(|| serde_json::from_str(raw).ok()).as_ref()?;
+    let build = build()?;
     let check = snapshot();
     let info = check.latest.as_deref().unwrap_or(&build.upstream);
     let mut title = format!("v{} · {}", build.version, &build.base[..10]);
@@ -201,20 +235,17 @@ pub(super) fn footer(p: &Pal) -> Option<El> {
         .menu_button(ANCHOR, move |s: &mut App, tx: &mut Tx| open(s, tx, build))
         .child(text(title).font(font).color(p.muted).group_color(p.text).shrink().min_w(0.0).truncate())
         .child(icon(&ic::CHEVRON_DOWN, 12.0).icon_rotation(std::f32::consts::PI).color(p.icon_muted));
-    let status = match check.phase {
-        Phase::Checking => line().key("build-checking").child(text("Checking GitHub…").font(font).color(p.faint)),
-        Phase::Failed => line().key("build-retry").label_static("Retry update check")
-            .on_press(move |s: &mut App, _: &mut Tx| refresh(s, &build.base))
-            .child(text("Check failed · Retry").font(font).color(p.muted).truncate()),
-        Phase::Idle => {
-            let label = info.distance();
-            let url = info.compare(&build.base);
-            let help = if info.checked.is_some() { "Open last checked revision on GitHub" } else { "Open comparison on GitHub · cached at build" };
-            line().key("build-compare").label(format!("{label} · GitHub")).help(help)
-                .on_press(move |_: &mut App, tx: &mut Tx| { crate::open_in::open_external(tx, &url); })
-                .child(text(label).font(font).color(p.muted).group_color(p.text).shrink().min_w(0.0).truncate())
-                .child(icon(&ic::OUTLINE_ARROW_UP_RIGHT, 12.0).color(p.icon_muted))
-        }
+    let label = info.distance();
+    let url = info.compare(&build.base);
+    let help = match check.phase {
+        Phase::Checking => "Checking GitHub… · Open previous comparison",
+        Phase::Failed => "Check failed · Open previous comparison",
+        Phase::Idle if info.checked.is_some() => "Open on GitHub · Checked every 10 minutes",
+        Phase::Idle => "Open comparison on GitHub · cached at build",
     };
+    let status = line().key("build-compare").label(format!("{label} · GitHub")).help(help)
+        .on_press(move |_: &mut App, tx: &mut Tx| { crate::open_in::open_external(tx, &url); })
+        .child(text(label).font(font).color(p.muted).group_color(p.text).shrink().min_w(0.0).truncate())
+        .child(icon(&ic::OUTLINE_ARROW_UP_RIGHT, 12.0).color(p.icon_muted));
     Some(col().key("build-footer").w_full().mt(6.0).child(detail).child(status))
 }

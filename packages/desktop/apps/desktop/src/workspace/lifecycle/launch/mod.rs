@@ -416,6 +416,8 @@ pub fn browser_waker(handle: rune::AppHandle<App>) -> rune::Waker {
 pub fn ready(s: &mut App, tx: &mut Tx) -> bool {
     s.hydrate_deferred_launch();
     crate::view::splash::on_ready(s, tx);
+    #[cfg(not(target_arch = "wasm32"))]
+    crate::view::sidebar::build_info::start(s);
     if s.live() {
         s.launch.network_change = (*s.waker).clone().and_then(network::subscribe);
         #[cfg(not(target_arch = "wasm32"))]

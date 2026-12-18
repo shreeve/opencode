@@ -9,7 +9,7 @@ use crate::layout_state::SidebarPeekState;
 use opencode_i18n::t;
 
 #[cfg(not(target_arch = "wasm32"))]
-mod build_info;
+pub(crate) mod build_info;
 mod dock;
 pub(crate) mod list_stamp;
 mod peek_chrome;
