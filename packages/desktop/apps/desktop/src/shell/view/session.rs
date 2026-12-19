@@ -379,7 +379,7 @@ pub(super) fn session_body(s: &App, p: &Pal, id: &str, page_key: &'static str, w
     // Unconditional `.shrink().min_h(0.0)` keeps the flex spine above `scroll-{id}` definite under
     // Flexbox §4.5 so Rune's bounded `CommitKind::Remount` validates 100% of timeline scrollports.
     let page = col()
-        .key(super::header::scoped(if parked.is_some() { id } else { "" }, page_key))
+        .key(super::header::scoped(if super::splits::shown(s) { id } else { "" }, page_key))
         .transition(rune::Transition::none())
         .grow(1.0)
         .shrink()
