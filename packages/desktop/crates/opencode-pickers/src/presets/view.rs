@@ -10,7 +10,7 @@ use opencode_ui::popover as pop;
 use opencode_ui::style::UI;
 use rune::{Align, Color, El, KeyPlatform, Spring, TextStyle, Transition, Tx, col, el, icon, row, text};
 
-use super::state::{SpeedEvent, SpeedMenu, active_row_in, current_model, current_preset, entries};
+use super::state::{SpeedEvent, SpeedMenu, active_row_in, current_model_inner, current_preset, current_preset_inner, entries};
 use super::{BOLT, CLOCK, Offer, Speed, bolts_of, maker_of, speed_name};
 use crate::{Kind, PickerHost, menu};
 
@@ -96,12 +96,14 @@ fn trigger_account(model: &Model) -> Option<&'static str> {
 
 /// Composer trigger for the model preset menu (`ModelPresetControl`).
 pub fn trigger<S: PickerHost>(s: &S, p: &Pal, chevron: bool) -> El {
-    let open = s.pickers().open() == Some(Kind::Model);
-    let sel = s.selection().model;
+    trigger_for(s, p, chevron, &s.selection().model, s.pickers().open() == Some(Kind::Model))
+}
+
+pub fn trigger_for<S: PickerHost>(s: &S, p: &Pal, chevron: bool, sel: &opencode_kit::model::ModelRef, open: bool) -> El {
     let pk = s.pickers();
-    let item = current_model(s).filter(|_| pk.is_model_available(&sel));
-    let cur = item.and_then(|_| current_preset(s));
-    let name = pk.model_name(&sel);
+    let item = current_model_inner(pk, sel).filter(|_| pk.is_model_available(sel));
+    let cur = item.and_then(|_| current_preset_inner(pk, sel));
+    let name = pk.model_name(sel);
     let mut current = name.trim().to_owned();
     let mut words = row().key("preset-trigger-words").shrink().min_w(0.0).gap(6.0).center_y();
     words = words.child(text(name).key("model-name").font(BUTTON).color(p.text).shrink().truncate_fade());
@@ -154,11 +156,13 @@ pub fn trigger<S: PickerHost>(s: &S, p: &Pal, chevron: bool) -> El {
 
 /// Measured `[no_chevron, chevron]` width of the preset trigger for narrow toolbar folding.
 pub fn trigger_label_w<S: PickerHost>(s: &S, measure: impl Fn(&str) -> f32) -> [f32; 2] {
-    let sel = s.selection().model;
-    let pk = s.pickers();
-    let item = current_model(s).filter(|_| pk.is_model_available(&sel));
-    let cur = item.and_then(|_| current_preset(s));
-    let name = pk.model_name(&sel);
+    trigger_label_w_for(s.pickers(), &s.selection().model, measure)
+}
+
+pub fn trigger_label_w_for(pk: &crate::Pickers, sel: &opencode_kit::model::ModelRef, measure: impl Fn(&str) -> f32) -> [f32; 2] {
+    let item = current_model_inner(pk, sel).filter(|_| pk.is_model_available(sel));
+    let cur = item.and_then(|_| current_preset_inner(pk, sel));
+    let name = pk.model_name(sel);
     let mut w = measure(&name);
     if let Some(variant) = cur.as_ref().and_then(|c| c.variant.as_deref()) {
         w += 6.0 + measure(&effort_label(variant));

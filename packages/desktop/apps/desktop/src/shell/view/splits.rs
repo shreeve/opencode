@@ -10,6 +10,7 @@ use rune_kit::headless::split_drag::{
     self, DragDirection, SplitDragConfig, SplitDragEffect, SplitDragEvent, SplitDragState,
     SplitKeyAxis, SplitKeyConfig, SplitKeyOutcome,
 };
+use std::cell::Cell;
 
 pub(crate) static SPLITS: Slot<State> = Slot::new();
 const MAX_COLUMNS: usize = 5;
@@ -18,11 +19,22 @@ const ACROSS: &str = "chat-split-across";
 const BELOW: &str = "chat-split-below";
 const CLOSE: &str = "chat-close-pane";
 
-#[derive(Default)]
 pub(crate) enum State {
-    #[default]
-    Single,
+    Single(Cell<f32>),
     Split(Box<Grid>),
+}
+
+impl Default for State {
+    fn default() -> Self { Self::Single(Cell::default()) }
+}
+
+struct Pane {
+    route: Route,
+    editor_y: Cell<f32>,
+}
+
+impl Pane {
+    fn new(route: Route) -> Self { Self { route, editor_y: Cell::default() } }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -40,7 +52,7 @@ pub(crate) struct Grid {
 
 struct Column {
     width: f32,
-    rows: Vec<Route>,
+    rows: Vec<Pane>,
 }
 
 #[derive(Clone, Copy)]
@@ -60,12 +72,12 @@ enum Event {
 impl Grid {
     fn focused(&self) -> &Route {
         let Position(x, y) = self.focus;
-        &self.columns[x].rows[y]
+        &self.columns[x].rows[y].route
     }
 
     fn panes(&self) -> impl Iterator<Item = (Position, &Route)> {
         self.columns.iter().enumerate().flat_map(|(x, col)| {
-            col.rows.iter().enumerate().map(move |(y, r)| (Position(x, y), r))
+            col.rows.iter().enumerate().map(move |(y, pane)| (Position(x, y), &pane.route))
         })
     }
 
@@ -83,20 +95,20 @@ impl Grid {
                 if let Some(pos) = existing {
                     self.focus = pos;
                 } else {
-                    self.columns[x].rows[y] = route;
+                    self.columns[x].rows[y] = Pane::new(route);
                 }
             }
-            Event::Demote(Position(i, j), draft) => self.columns[i].rows[j] = Route::Draft(draft),
+            Event::Demote(Position(i, j), draft) => self.columns[i].rows[j] = Pane::new(Route::Draft(draft)),
             Event::Add(axis, route) => {
                 self.drag = SplitDragState::Idle;
                 match axis {
                     Divider::Columns(i) => {
-                        self.columns.insert(i + 1, Column { width: 1.0, rows: vec![route] });
+                        self.columns.insert(i + 1, Column { width: 1.0, rows: vec![Pane::new(route)] });
                         self.equalize();
                         self.focus = Position(i + 1, 0);
                     }
                     Divider::Rows => {
-                        self.columns[x].rows.push(route);
+                        self.columns[x].rows.push(Pane::new(route));
                         self.focus = Position(x, 1);
                     }
                 }
@@ -140,7 +152,7 @@ impl Grid {
 fn grid(s: &App) -> Option<&Grid> {
     match s.kernel.slots.try_untracked(&SPLITS)? {
         State::Split(g) => Some(g),
-        State::Single => None,
+        State::Single(_) => None,
     }
 }
 
@@ -148,8 +160,27 @@ pub(super) fn shown(s: &App) -> bool {
     matches!(s.kernel.slots.get(&SPLITS), State::Split(g) if g.server == *s.checkout.active_untracked()) && enabled(s)
 }
 
+fn editor_y(s: &App) -> Option<&Cell<f32>> {
+    match s.kernel.slots.try_untracked(&SPLITS)? {
+        State::Single(y) => Some(y),
+        State::Split(g) => Some(&g.columns[g.focus.0].rows[g.focus.1].editor_y),
+    }
+}
+
+pub(super) fn editor_viewport(viewport: El) -> El {
+    viewport.on_scroll_offset_state(|s: &mut App, at, tx| {
+        if let Some(y) = editor_y(s) { y.set(at.offset[1]); }
+        tx.live_only();
+    })
+}
+
 pub(crate) fn holds_draft(s: &App, id: &str) -> bool {
     grid(s).is_some_and(|g| g.panes().any(|(_, r)| matches!(r, Route::Draft(d) if d == id)))
+}
+
+pub(crate) fn visible_parked_drafts(s: &App) -> Vec<String> {
+    let Some(g) = grid(s) else { return Vec::new() };
+    g.panes().filter(|(pos, _)| *pos != g.focus).filter_map(|(_, route)| crate::restore::draft_key(route)).collect()
 }
 
 /// The routed session is handled by the regular tab lifecycle.
@@ -172,7 +203,9 @@ fn step(s: &mut App, event: Event) -> Option<Route> {
     let state = s.kernel.slots.get_mut(&SPLITS);
     let State::Split(g) = state else { return None };
     let next = g.step(event);
-    if g.columns.len() == 1 && g.columns[0].rows.len() == 1 { *state = State::Single; }
+    if g.columns.len() == 1 && g.columns[0].rows.len() == 1 {
+        *state = State::Single(g.columns[0].rows[0].editor_y.clone());
+    }
     next
 }
 
@@ -180,6 +213,17 @@ fn step(s: &mut App, event: Event) -> Option<Route> {
 /// those remounted under another column after a split or close.
 fn keep_places(s: &App, tx: &mut Tx) {
     tx.settle_keep_scroll();
+    if let Some(y) = editor_y(s).map(Cell::get).filter(|&y| y > 0.0) {
+        tx.scroll_to_y("editor-scroll", y);
+    }
+    if let Some(g) = grid(s) {
+        for (pos @ Position(i, j), route) in g.panes() {
+            let y = g.columns[i].rows[j].editor_y.get();
+            if pos != g.focus && y > 0.0 && let Some(id) = crate::restore::draft_key_ref(route) {
+                tx.scroll_to_y(format!("preview-{id}-editor-scroll"), y);
+            }
+        }
+    }
     for id in previews(s, s.checkout.active_untracked()) {
         if let Some((row, at)) = s.timeline_fx.ends.place(id) { tx.scroll_key_to(row, at); }
     }
@@ -189,7 +233,7 @@ fn keep_places(s: &App, tx: &mut Tx) {
 pub(crate) fn sync(s: &mut App, tx: &mut Tx) -> bool {
     let Some(g) = grid(s) else { return false };
     if g.server != *crate::servers::runtime::active(s) || !available(s) {
-        *s.kernel.slots.get_mut(&SPLITS) = State::Single;
+        *s.kernel.slots.get_mut(&SPLITS) = State::default();
         return true;
     }
     let route = Tracked::untracked(&s.route);
@@ -217,7 +261,7 @@ pub(crate) fn sync(s: &mut App, tx: &mut Tx) -> bool {
     changed
 }
 
-fn activate(s: &mut App, route: &Route, tx: &mut Tx) {
+pub(super) fn activate(s: &mut App, route: &Route, tx: &mut Tx) {
     match route {
         Route::Session { id, server } if server == crate::servers::runtime::active(s) => s.open(id, tx),
         Route::Draft(id) if s.tab(id).is_some() => s.select_tab(id, tx),
@@ -286,7 +330,9 @@ pub(crate) fn pick(s: &mut App, id: &str, tx: &mut Tx) -> bool {
     if grid(s).is_none() {
         let g = Grid {
             server: crate::servers::runtime::active(s).clone(),
-            columns: vec![Column { width: 1.0, rows: vec![(*s.route).clone()] }],
+            columns: vec![Column { width: 1.0, rows: vec![Pane {
+                route: (*s.route).clone(), editor_y: editor_y(s).cloned().unwrap_or_default(),
+            }] }],
             focus: Position(0, 0),
             top: 0.5,
             drag: SplitDragState::Idle,
@@ -344,13 +390,14 @@ fn divider(g: &Grid, p: &Pal, axis: Divider, extent: f32) -> El {
         })
 }
 
-fn active(s: &App, p: &Pal, size: (f32, f32)) -> El {
-    let content = match &*s.route {
+fn pane_content(s: &App, p: &Pal, route: &Route, size: (f32, f32), focused: bool) -> El {
+    let content = match route {
         Route::Session { id, .. } => session_page(s, p, id),
+        Route::Draft(id) if !focused => draft_layout(s, p, size, Some(id)).inert(),
         Route::Draft(_) => draft_region(s, p, size),
         _ => unreachable!(),
     };
-    if enabled(s) { content.on_secondary_press(context) } else { content }
+    if focused && enabled(s) { content.on_secondary_press(context) } else { content }
 }
 
 pub(super) fn draft_title(p: &Pal) -> El {
@@ -358,69 +405,23 @@ pub(super) fn draft_title(p: &Pal) -> El {
         .child(text(t!("command.session.new")).font(UI_MED).color(p.muted))
 }
 
-fn parked(s: &App, p: &Pal, route: &Route) -> El {
-    let mut pane = col().w_full().h_full().min_h(0.0);
-    let id = match route {
-        Route::Session { id, .. } => {
-            let title = crate::tabs::tab_title(s.session_untracked(id).map_or("", |info| &info.title));
-            let more = session_view::TimelineHost::more_above(s, id);
-            let header = row().pin(Some(0.0), Some(0.0), Some(0.0), None).h(session_view::style::HEADER_H)
-                .px(18.0).center_y().fill(p.bg_base).paint_order(1)
-                .child(text(title).font(UI_MED).color(p.text).truncate().shrink())
-                .children(more.then(|| {
-                    // Activating the timeline gives it ownership of older-page requests.
-                    let target = route.clone();
-                    row().key("open-history").ml(8.0).role("button").focusable(true).focus_inset(p)
-                        .child(text(t!("session.reference.open")).font(UI).color(p.accent))
-                        .on_press(move |s: &mut App, tx: &mut Tx| activate(s, &target, tx))
-                }));
-            let inputs = (super::shell_region_stamp(p), s.shown_transcript_stamp(id),
-                session::stamps::session_chrome_stamp(s, id), more,
-                session::stamps::timeline_fx_stamp(s, id), session_view::TimelineHost::content_width(s).to_bits());
-            let scroll = rune::region_with(format!("chat-preview-{id}"), inputs, || {
-                let target = route.clone();
-                let scroll = session_view::timeline::preview(s, p, id, Tracked::untracked(&s.transcripts).get(id))
-                    .on_background_press(move |s: &mut App, tx: &mut Tx| activate(s, &target, tx));
-                let fade = session_view::jump::timeline_scroll_with_top(s, p, id, scroll, session_view::style::HEADER_H);
-                col().w_full().grow(1.0).shrink().min_h(0.0).child(fade)
-            });
-            pane = pane.child(header).child(scroll);
-            id
-        }
-        Route::Draft(id) => {
-            pane = pane.child(spacer()).child(draft_title(p));
-            id
-        }
-        _ => unreachable!(),
-    };
-    let preview = crate::shell::navigation::drafts::draft_text_untracked(s, id);
-    let label = preview.and_then(|text| text.lines().next()).map(str::to_owned).unwrap_or_else(|| {
-        if route.is_session(id) && s.busy(id) {
-            t!("ui.promptInput.placeholder.followUp", slash = "/", at = "@")
-        } else {
-            t!("ui.promptInput.placeholder.normal", slash = "/", at = "@")
-        }
-    });
-    let (font, ink) = if preview.is_none() {
-        (UI, p.muted)
-    } else if cfg!(not(target_arch = "wasm32")) && p.theme == 0 && !p.dark && !p.forced
-        && let Some(ink) = opencode_ui::palette::token(false, "text-text-body-inactive")
-    {
-        (session_view::style::bubble_font(p.dark), ink)
-    } else {
-        (UI, p.text)
-    };
-    let target = route.clone();
-    let input = col().key(format!("preview-input-{id}")).h(82.0).shrink_by(0.0)
-        .mx(16.0).mb(16.0).px(12.0).py(12.0).radius(14.0).border(1.0, p.border)
-        .role("button").focusable(true).focus_inset(p)
-        .on_press(move |s: &mut App, tx: &mut Tx| activate(s, &target, tx))
-        .child(text(label).font(font).color(ink).truncate());
-    pane = pane.child(input);
-    if matches!(route, Route::Draft(_)) { pane = pane.child(spacer()); }
+pub(super) fn parked_dock(s: &App, p: &Pal, id: &str, child: bool) -> El {
+    let dock = dock_frame().inert();
+    if child { return dock.children(crate::subagents::reply::status_line(s, p, id)); }
+    let queue = !crate::queue::rows(s, id).is_empty();
+    dock.children(queue.then(|| crate::queue::panel(s, p, id, s.busy(id))))
+        .child(parked_composer(s, p, id, true))
+}
+
+pub(super) fn parked_session<'a>(s: &'a App, id: &str) -> Option<&'a Route> {
+    let g = grid(s).filter(|g| g.server == *s.checkout.active_untracked())?;
+    g.panes().find_map(|(pos, r)| (pos != g.focus && r.is_session(id)).then_some(r))
+}
+
+fn activate_on_press(cell: El, route: &Route) -> El {
     let click = route.clone();
     let right = route.clone();
-    pane.on_background_press(move |s: &mut App, tx: &mut Tx| activate(s, &click, tx))
+    cell.on_background_press(move |s: &mut App, tx: &mut Tx| activate(s, &click, tx))
         .on_secondary_press(move |s: &mut App, press, tx| {
             activate(s, &right, tx);
             context(s, press, tx);
@@ -429,7 +430,7 @@ fn parked(s: &App, p: &Pal, route: &Route) -> El {
 
 pub(super) fn page(s: &App, p: &Pal, size: (f32, f32), covered: bool) -> El {
     let Some(g) = grid(s).filter(|_| shown(s)) else {
-        return active(s, p, size);
+        return pane_content(s, p, &s.route, size, true);
     };
     let width = (size.0 - HANDLE * (g.columns.len() - 1) as f32).max(1.0);
     let height = (size.1 - HANDLE).max(1.0);
@@ -438,23 +439,26 @@ pub(super) fn page(s: &App, p: &Pal, size: (f32, f32), covered: bool) -> El {
     for (i, column) in g.columns.iter().enumerate() {
         let w = column.width * width;
         let mut stack = col().key(format!("chat-column-{i}")).w(w).h_full().min_w(0.0).min_h(0.0);
-        for (j, route) in column.rows.iter().enumerate() {
+        for (j, pane) in column.rows.iter().enumerate() {
+            let route = &pane.route;
             let h = if column.rows.len() == 1 { size.1 } else if j == 0 { height * g.top } else { height * (1.0 - g.top) };
             let mut cell = col().key(format!("chat-{i}-{j}")).w_full().h(h).min_h(0.0).clip_soft(0.0);
-            if Position(i, j) == g.focus {
-                let content = active(s, p, (w, h));
+            let focused = Position(i, j) == g.focus;
+            let content = pane_content(s, p, route, (w, h), focused);
+            if focused {
                 #[cfg(not(target_arch = "wasm32"))]
                 let content = crate::dropzone::page(content);
                 cell = crate::dropzone::screen(cell, covered).child(content)
-                    .child(crate::dropzone::overlay(s, p, (w, h)))
-                    .child(el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).inert().border(1.0, p.accent.alpha(0.55)));
-                if !crate::panels::view::toggle_in_strip(s)
-                    && let Some(toggle) = crate::panels::view::side_toggle(s, p)
-                {
+                    .child(crate::dropzone::overlay(s, p, (w, h)));
+            } else {
+                cell = activate_on_press(cell, route).child(content);
+            }
+            if let Route::Session { id, .. } = route && !crate::panels::view::toggle_in_strip(s) {
+                let toggle = if focused { crate::panels::view::side_toggle(s, p) }
+                    else { crate::panels::view::side_toggle_preview(s, p, id) };
+                if let Some(toggle) = toggle {
                     cell = cell.child(toggle.pin(None, Some(10.0), Some(12.0), None).paint_order(2).motion(Spring::NONE));
                 }
-            } else {
-                cell = cell.child(parked(s, p, route));
             }
             if j > 0 { stack = stack.child(divider(g, p, Divider::Rows, height).key(format!("chat-row-{i}"))); }
             stack = stack.child(cell);

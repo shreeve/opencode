@@ -9,6 +9,7 @@ pub use opencode_runtime::composer_mode as mode;
 pub use opencode_ui::prompt_history as history;
 pub use opencode_ui::widgets::{submit_button, submit_ink, submit_surface};
 pub use view::{composer, composer_in, composer_with_region, request_dock};
+pub use view::preview::{ComposerPreview, preview};
 
 use opencode_kit::client::PathAttachment;
 use opencode_kit::model::Attachment;
@@ -570,6 +571,7 @@ pub trait ComposerHost: TimelineHost {
     /// The height the composer holds while previews of other sizes replace its draft (Desktop's
     /// history list keeps the height it opened over, `editor.tsx:249`).
     fn composer_held_height(&self) -> Option<f32> { None }
+    fn composer_viewport(&self, viewport: El) -> El { viewport }
     fn composer_on_change(&mut self, tx: &mut Tx) { tx.follow_edge(); }
     fn composer_set_hovered(&mut self, _hovered: bool) {}
     fn composer_on_key(&mut self, _ev: &KeyEvent, _tx: &mut Tx) -> bool { false }

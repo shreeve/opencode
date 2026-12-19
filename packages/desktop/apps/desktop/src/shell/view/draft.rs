@@ -98,11 +98,15 @@ fn draft_heading() -> El {
 /// `panel_sz`: the panel's `(width, height)` last frame, so Frame 1 positions the wordmark at
 /// exact `25.375%` without waiting a frame for `layout_with("draft")` (preventing any mid-fade jump).
 pub(crate) fn draft_page(s: &App, p: &Pal, panel_sz: (f32, f32)) -> El {
+    draft_layout(s, p, panel_sz, None)
+}
+
+pub(super) fn draft_layout(s: &App, p: &Pal, panel_sz: (f32, f32), parked: Option<&str>) -> El {
     let (width, panel_h) = panel_sz;
     let split = super::splits::shown(s);
     // A server that refused our credentials or runs an incompatible version covers the draft
     // (`new-session/route.tsx:42-102`); one that's away leaves it mounted and editable.
-    if let Route::Draft(id) = &*s.route
+    if parked.is_none() && let Route::Draft(id) = &*s.route
         && let Some(tab) = s.tab(id)
         && let Some(cover) = super::server_unavailable::cover(&tab.server)
     {
@@ -131,11 +135,11 @@ pub(crate) fn draft_page(s: &App, p: &Pal, panel_sz: (f32, f32)) -> El {
     let show_folder = width > 560.0;
     let missing = crate::location_missing::replaces_composer(s);
     let egg = egg_live(s);
-    if let Some(slot) = s.kernel.slots.try_untracked(&super::composer::COMPOSER_EDITOR_REGION) {
+    if parked.is_none() && let Some(slot) = s.kernel.slots.try_untracked(&super::composer::COMPOSER_EDITOR_REGION) {
         slot.last_draft_chrome_stamp
             .set((!missing && !egg).then(|| super::composer::composer_chrome_stamp_hash(s)));
     }
-    let wrap = rune::region_with("draft-composer", (composer_stamp(s, p), show_folder), || {
+    let live = || rune::region_with("draft-composer", (composer_stamp(s, p), show_folder), || {
         let primary = if missing {
             crate::location_missing::panel(s, p).max_w(880.0)
         } else if !egg
@@ -161,33 +165,16 @@ pub(crate) fn draft_page(s: &App, p: &Pal, panel_sz: (f32, f32)) -> El {
                 .w_full()
                 .child(super::draft_location::location(s, p, show_folder))
         });
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            let composer = crate::egg::view::composer_part(s, primary);
-            let composer = if egg { composer.paint_order(1) } else { composer };
-            let tray = crate::egg::view::composer_part(s, location);
-            let wrap = col()
-                .key("draft-composer")
-                .w_full()
-                .mt(32.0)
-                .gap(4.0)
-                .child(composer)
-                .child(tray)
-                .children(crate::egg::view::front(s));
-            crate::egg::view::composer_wrap(s, wrap)
-        }
-        #[cfg(target_arch = "wasm32")]
-        col()
-            .key("draft-composer")
-            .w_full()
-            .mt(32.0)
-            .gap(4.0)
-            .child(primary)
-            .child(location)
+        draft_wrap(s, primary, location, egg, "")
     });
-    let draft_pills = match &*s.route {
-        Route::Draft(id) => crate::plugin_host::draft_pill_views(s, p, id),
-        _ => Vec::new(),
+    let wrap = match parked {
+        Some(id) => draft_wrap(s, parked_composer(s, p, id, false),
+            super::draft_location::location_for(s, p, show_folder, Some(id)), false, id),
+        None => live(),
+    };
+    let draft_pills = match parked.or_else(|| crate::restore::draft_key_ref(&s.route)) {
+        Some(id) => crate::plugin_host::draft_pill_views(s, p, id),
+        None => Vec::new(),
     };
     let after = crate::plugin_host::draft_composer_after_slots(s, p);
     let content = col()
@@ -214,7 +201,7 @@ pub(crate) fn draft_page(s: &App, p: &Pal, panel_sz: (f32, f32)) -> El {
         None => el().key("above").grow(0.3),
     };
     let root = col()
-        .key("draft")
+        .key(super::header::scoped(parked.unwrap_or_default(), "draft"))
         .paint_order(-1)
         .transition(rune::Transition::none())
         .grow(1.0)
@@ -233,4 +220,21 @@ pub(crate) fn draft_page(s: &App, p: &Pal, panel_sz: (f32, f32)) -> El {
     #[cfg(not(target_arch = "wasm32"))]
     let root = root.children(crate::egg::view::over(s, p));
     root
+}
+
+fn draft_wrap(s: &App, primary: El, location: El, egg: bool, scope: &str) -> El {
+    let wrap = col().key(super::header::scoped(scope, "draft-composer")).w_full().mt(32.0).gap(4.0);
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let composer = crate::egg::view::composer_part(s, primary);
+        let composer = if egg { composer.paint_order(1) } else { composer };
+        let tray = crate::egg::view::composer_part(s, location);
+        let wrap = wrap.child(composer).child(tray).children(crate::egg::view::front(s));
+        crate::egg::view::composer_wrap(s, wrap)
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = (s, egg);
+        wrap.child(primary).child(location)
+    }
 }

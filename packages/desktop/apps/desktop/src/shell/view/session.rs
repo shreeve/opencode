@@ -61,6 +61,7 @@ pub(crate) fn session_page(s: &App, p: &Pal, id: &str) -> El {
 /// returning to a parked tab — even across server switches — reuses the timeline subtree whole
 /// while preserving `"session"` / `"conversation"` and `"timeline-area"` layout keys.
 pub(super) fn session_body(s: &App, p: &Pal, id: &str, page_key: &'static str, with_header: bool) -> El {
+    let parked = super::splits::parked_session(s, id);
     // The column's width and window render tier are thread-locals lower views read too: set
     // every build, even when the region is reused or held.
     let content_w = session_view::TimelineHost::content_width(s);
@@ -69,9 +70,9 @@ pub(super) fn session_body(s: &App, p: &Pal, id: &str, page_key: &'static str, w
     // Evaluate `toggle_in_strip` outside the regions so panel-resize mutations to `panels::SIDE`
     // do not invalidate the session page while `toggle_in_strip` and `content_w` are unchanged.
     let toggle_in_strip = with_header && crate::panels::view::toggle_in_strip(s);
-    let displayed = s.displayed_session(id);
-    let loading = s.loading_session(id);
-    let opening_inert = s.opening.as_ref().is_some_and(|o| !o.loading());
+    let displayed = if parked.is_some() { Some(id) } else { s.displayed_session(id) };
+    let loading = parked.is_none() && s.loading_session(id);
+    let opening_inert = parked.is_none() && s.opening.as_ref().is_some_and(|o| !o.loading());
     let opening_err = displayed.and_then(|shown| s.opening.as_ref().filter(|o| o.id == shown).and_then(|o| o.error()));
     let palette_key = (p.theme, p.generation, p.dark, p.forced, p.readable, opencode_ui::readability::stamp());
     let locale_id = opencode_i18n::locale().id();
@@ -145,14 +146,14 @@ pub(super) fn session_body(s: &App, p: &Pal, id: &str, page_key: &'static str, w
     let timeline_pose = pose::timeline_owns_pose(s).is_some();
     // Evaluate `location_missing` (reads `&*s.route`) outside the per-session cold timeline region
     // so tab and cross-server switches never attach route subscriptions to `session-content-{target}`.
-    let location_missing = crate::location_missing::replaces_composer(s);
+    let location_missing = parked.is_none() && crate::location_missing::replaces_composer(s);
     // Keep dormant `goal` wake checks strictly outside `timeline_area_inputs` and `pills_inputs`:
     // once `goal` is running, settling `{ output: null }` never changes the timeline or pills;
     // while dormant, waking it only needs `dormant::want_now` until the VM starts and bumps
     // `composer_surfaces_ver`.
     let child = s.session_untracked(id).is_some_and(|i| i.parent.is_some());
     let plugins_untracked = rune::Tracked::untracked(&s.plugins);
-    let dormant_goal_wake = !plugins_untracked.is_builtin_plugin("goal")
+    let dormant_goal_wake = parked.is_none() && !plugins_untracked.is_builtin_plugin("goal")
         && !plugins_untracked.is_disabled("goal")
         && (plugins_untracked
             .dormant
@@ -220,7 +221,7 @@ pub(super) fn session_body(s: &App, p: &Pal, id: &str, page_key: &'static str, w
     };
     let has_pills = pill_count > 0;
     let content_prefix = if page_key == "conversation" { "conversation-content-" } else { "session-content-" };
-    let timeline_area_inputs = (page_key, header_target, timeline_area_base, pill_count, pills_rev);
+    let timeline_area_inputs = (page_key, header_target, parked.is_some(), timeline_area_base, pill_count, pills_rev);
     let timeline = with_prefixed_key(content_prefix, header_target, |content_key| {
         rune::region_with(content_key, timeline_area_inputs, || {
             let area = match displayed {
@@ -253,12 +254,17 @@ pub(super) fn session_body(s: &App, p: &Pal, id: &str, page_key: &'static str, w
                         let lane = session_view::jump::lane(has_pills);
                         let top = if with_header { session_view::style::HEADER_H } else { 0.0 };
                         let scroll_fade = with_prefixed_key("timeline-fade-", shown, |fade_key| {
-                            rune::region_with(fade_key, (shown, fade_inputs), || {
+                            rune::region_with(fade_key, (shown, parked.is_some(), fade_inputs), || {
                                 let t = rune::Tracked::untracked(&s.transcripts).get(shown).filter(|_| !loading);
-                                let scroll = session_view::timeline::timeline_with_top(s, p, shown, t, lane, top)
-                                    .on_focus_change(|s: &mut App, focused, _| {
-                                        if focused { crate::panels::blur_side_focus(s); }
-                                    });
+                                let scroll = if let Some(target) = parked.cloned() {
+                                    session_view::timeline::preview(s, p, shown, t, lane, top)
+                                        .on_background_press(move |s: &mut App, tx: &mut Tx| super::splits::activate(s, &target, tx))
+                                } else {
+                                    session_view::timeline::timeline_with_top(s, p, shown, t, lane, top)
+                                        .on_focus_change(|s: &mut App, focused, _| {
+                                            if focused { crate::panels::blur_side_focus(s); }
+                                        })
+                                };
                                 session_view::jump::timeline_scroll_with_top(s, p, shown, scroll, top)
                             })
                         });
@@ -267,8 +273,9 @@ pub(super) fn session_body(s: &App, p: &Pal, id: &str, page_key: &'static str, w
                         // `jump::over` (`jump.rs:308`) and official `screen.tsx:446-455` + `session-composer-region.tsx:52-60`
                         // (where the composer dock is a `z-[70]` sibling above `viewRoot`, not inside it).
                         let over = session_view::jump::over_scroll_counted(s, p, shown, scroll_fade, pill_count, pill_list, top);
-                        with_prefixed_key("scroll-", shown, |scroll_key| over.scroll_bar_hover(scroll_key))
-                            .on_layout_tx(|s: &mut App, r: [f32; 4], tx: &mut Tx| {
+                        let area = with_prefixed_key("scroll-", shown, |scroll_key| over.scroll_bar_hover(scroll_key));
+                        if parked.is_some() { area } else {
+                            area.on_layout_tx(|s: &mut App, r: [f32; 4], tx: &mut Tx| {
                                 let nav = s.kernel.slots.untracked(&crate::message_nav::MESSAGE_NAV);
                                 if nav.view.get() != Some(r) {
                                     nav.view.set(Some(r));
@@ -283,6 +290,7 @@ pub(super) fn session_body(s: &App, p: &Pal, id: &str, page_key: &'static str, w
                                 }
                                 tx.live_only();
                             })
+                        }
                     }
                     None => col().key("timeline-area").grow(1.0).shrink().min_h(0.0).w_full(),
                 };
@@ -340,7 +348,7 @@ pub(super) fn session_body(s: &App, p: &Pal, id: &str, page_key: &'static str, w
         if let Some(shown) = displayed {
             wrap = with_prefixed_key("scroll-", shown, |scroll_key| wrap.scroll_bar_hover(scroll_key));
         }
-        if opening_inert {
+        if opening_inert || parked.is_some() {
             wrap = wrap.inert();
         }
         wrap
@@ -363,18 +371,21 @@ pub(super) fn session_body(s: &App, p: &Pal, id: &str, page_key: &'static str, w
         .then(|| narrow_find_bar(s, p, chrome_now.hairline))
         .flatten()
         .map(|bar| if opening_inert { bar.inert() } else { bar });
-    let composer_hash = composer_dock_hash(s, p, composer_surfaces_ver, Some((id, session_chrome_id)));
     // Unconditional `.shrink().min_h(0.0)` keeps the flex spine above `scroll-{id}` definite under
     // Flexbox §4.5 so Rune's bounded `CommitKind::Remount` validates 100% of timeline scrollports.
     let page = col()
-        .key(page_key)
+        .key(super::header::scoped(if parked.is_some() { id } else { "" }, page_key))
         .transition(rune::Transition::none())
         .grow(1.0)
         .shrink()
         .min_w(0.0)
         .min_h(0.0)
-        .w_full()
-        .on_layout_tx(|s: &mut App, r: [f32; 4], tx: &mut Tx| {
+        .w_full();
+    let page = if parked.is_some() {
+        page.child(timeline_stack).child(super::splits::parked_dock(s, p, id, child))
+    } else {
+        let composer_hash = composer_dock_hash(s, p, composer_surfaces_ver, Some((id, session_chrome_id)));
+        page.on_layout_tx(|s: &mut App, r: [f32; 4], tx: &mut Tx| {
             let nav = s.kernel.slots.untracked(&crate::message_nav::MESSAGE_NAV);
             if nav.page.get() != Some(r) {
                 nav.page.set(Some(r));
@@ -383,7 +394,8 @@ pub(super) fn session_body(s: &App, p: &Pal, id: &str, page_key: &'static str, w
         })
         .children(narrow_find)
         .child(timeline_stack)
-        .child(composer_dock_with(s, p, composer_hash));
+        .child(composer_dock_with(s, p, composer_hash))
+    };
     if *s.diag.debug {
         col()
             .key("session-debug-wrap")
