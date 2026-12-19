@@ -117,6 +117,18 @@ pub(crate) fn is_scroll_or_drag_active() -> bool {
     CURRENT_SCROLL_OR_DRAG.get()
 }
 
+/// True when an earlier scheduler stage already mutated UI state on the current frame or the
+/// tick is `PollMode::{Drag, SameFrame}` (excludes pure `PollMode::Quiet` timer wakes with zero
+/// state changes so short-horizon deferrals flush on their first due wake).
+#[inline]
+pub(crate) fn is_current_frame_actively_busy() -> bool {
+    CURRENT_FRAME_CHANGED.get()
+        || matches!(
+            CURRENT_POLL_MODE.get(),
+            PollMode::Drag | PollMode::SameFrame
+        )
+}
+
 struct PollModeGuard(PollMode, bool, bool, bool);
 
 impl PollModeGuard {
@@ -618,7 +630,7 @@ pub(crate) fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
     let second_ticked = {
         let tf = ensure_tick_frame(s);
         let (mut pre, pseq, bseq) = (tf.preamble.get(), Arc::clone(&tf.parked_wake_seq), Arc::clone(&tf.host_inbox_mail_seq));
-        let ticked = run_preamble(&mut pre, s, now, &pseq, &bseq);
+        let ticked = run_preamble(&mut pre, s, now, tx, &pseq, &bseq);
         s.kernel.slots.untracked(&TICK_FRAME).preamble.set(pre);
         ticked
     };

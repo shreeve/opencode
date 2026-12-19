@@ -97,8 +97,31 @@ fn is_bg_placeholder_str(job_id: &str, trimmed: &str) -> bool {
         .is_some_and(|r| r.starts_with(" is still running;"))
 }
 
+/// Counts `b'\n'` bytes in one branchless pass over 240-byte chunks (`240 <= u8::MAX`, so the
+/// scalar `u8` accumulator cannot overflow and auto-vectorizes with contiguous SIMD loads instead
+/// of strided lane gathers), returning `None` if any `b'\r'` appears to collapse `\r\n` pairs.
+fn count_lf_if_no_cr(bytes: &[u8]) -> Option<usize> {
+    let mut total = 0usize;
+    for chunk in bytes.chunks(240) {
+        let mut lf = 0u8;
+        let mut cr = 0u8;
+        for &b in chunk {
+            lf += u8::from(b == b'\n');
+            cr |= u8::from(b == b'\r');
+        }
+        if cr != 0 {
+            return None;
+        }
+        total += usize::from(lf);
+    }
+    Some(total)
+}
+
 fn count_clean_lines(s: &str) -> u32 {
     let bytes = s.as_bytes();
+    if let Some(breaks) = count_lf_if_no_cr(bytes) {
+        return breaks.saturating_add(1).min(u32::MAX as usize) as u32;
+    }
     let mut breaks = 0usize;
     let mut i = 0;
     while let Some(off) = memchr::memchr2(b'\n', b'\r', &bytes[i..]) {
