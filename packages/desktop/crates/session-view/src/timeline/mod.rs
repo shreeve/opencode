@@ -328,7 +328,7 @@ pub fn timeline<S: TimelineHost>(
     } else {
         0.0
     };
-    timeline_inner(s, p, id, t, lane, top, header)
+    timeline_inner(s, p, id, t, View::Interactive { lane, top }, header)
 }
 
 /// The timeline with an explicit top header clearance `top` (`HEADER_H` when a stationary
@@ -341,7 +341,18 @@ pub fn timeline_with_top<S: TimelineHost>(
     lane: f32,
     top: f32,
 ) -> El {
-    timeline_inner(s, p, id, t, lane, top, None)
+    timeline_inner(s, p, id, t, View::Interactive { lane, top }, None)
+}
+
+/// Keep the normal virtual rows and per-session scrollport, but leave activation
+/// to the host. Message actions and keybindings require the focused editor.
+pub fn preview<S: TimelineHost>(s: &S, p: &Pal, id: &str, t: Option<&Transcript>) -> El {
+    timeline_inner(s, p, id, t, View::Preview, None)
+}
+
+enum View {
+    Interactive { lane: f32, top: f32 },
+    Preview,
 }
 
 fn timeline_inner<S: TimelineHost>(
@@ -349,10 +360,13 @@ fn timeline_inner<S: TimelineHost>(
     p: &Pal,
     id: &str,
     t: Option<&Transcript>,
-    lane: f32,
-    top: f32,
+    view: View,
     header: Option<El>,
 ) -> El {
+    let (lane, top) = match view {
+        View::Interactive { lane, top } => (lane, top),
+        View::Preview => (0.0, crate::style::HEADER_H),
+    };
     // A place coming back (`crate::returning`) lands in the commit whose transcript has its row,
     // the one that first draws the rows: until then the timeline keeps its loading look rather
     // than draw its end and then move to the place.
@@ -608,6 +622,9 @@ fn timeline_inner<S: TimelineHost>(
                 .on_press(move |s: &mut S, tx: &mut rune::Tx| s.retry_loading(&session, tx));
             stack = stack.child(chrome::loading_error_row(p, why, retry_btn));
         }
+    }
+    if matches!(view, View::Preview) {
+        return chrome::timeline_viewport_shell(&marks, scroll_key, top, header, sticky_fade, more_above, stack.inert());
     }
     let near_id = session_id;
     chrome::timeline_viewport_shell(&marks, scroll_key, top, header, sticky_fade, more_above, stack)

@@ -99,6 +99,7 @@ fn draft_heading() -> El {
 /// exact `25.375%` without waiting a frame for `layout_with("draft")` (preventing any mid-fade jump).
 pub(crate) fn draft_page(s: &App, p: &Pal, panel_sz: (f32, f32)) -> El {
     let (width, panel_h) = panel_sz;
+    let split = super::splits::shown(s);
     // A server that refused our credentials or runs an incompatible version covers the draft
     // (`new-session/route.tsx:42-102`); one that's away leaves it mounted and editable.
     if let Route::Draft(id) = &*s.route
@@ -193,7 +194,11 @@ pub(crate) fn draft_page(s: &App, p: &Pal, panel_sz: (f32, f32)) -> El {
         .key("draft-content")
         .w_full()
         .max_w(880.0)
-        .child(crate::egg::view::wordmark(s, p, width, above_h.map(|a| 48.0 + a), p.dark))
+        .child(if split {
+            super::splits::draft_title(p)
+        } else {
+            crate::egg::view::wordmark(s, p, width, above_h.map(|a| 48.0 + a), p.dark)
+        })
         .children((!draft_pills.is_empty()).then(|| {
             row().key("activity-lane").w_full().mt(16.0).mb(-24.0).gap(6.0).center_y().children(draft_pills)
         }))
@@ -204,6 +209,7 @@ pub(crate) fn draft_page(s: &App, p: &Pal, panel_sz: (f32, f32)) -> El {
         .child(wrap)
         .children((!after.is_empty()).then(|| col().key("plugin-draft-composer-after").w_full().mt(12.0).gap(8.0).children(after)));
     let above = match above_h {
+        _ if split => el().key("above").grow(0.7),
         Some(h) => el().key("above").h(h).shrink(),
         None => el().key("above").grow(0.3),
     };
@@ -217,7 +223,7 @@ pub(crate) fn draft_page(s: &App, p: &Pal, panel_sz: (f32, f32)) -> El {
     #[cfg(not(target_arch = "wasm32"))]
     let root = root.children(crate::egg::view::under(s).into_iter().flatten());
     let root = root
-        .child(row().key("header").h(48.0).pl(14.0).center_y().window_drag().child(collapsed_slot(s)))
+        .child(row().key("header").h(if split { 28.0 } else { 48.0 }).pl(14.0).center_y().window_drag().child(collapsed_slot(s)))
         .child(above)
         .child(col().key("draft-column").w_full().px(24.0).center().child(content))
         .child(el().key("below").grow(0.7))
