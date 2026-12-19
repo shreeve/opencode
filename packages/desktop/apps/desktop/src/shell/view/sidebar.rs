@@ -448,8 +448,8 @@ fn native_header(s: &App, p: &Pal, lights_end: f32, header_slots: Vec<El>) -> El
     rune::region_with("sidebar-header", inputs, || build_row(None))
 }
 
-pub(crate) fn action_divider(p: &Pal) -> El {
-    el().key("sidebar-action-divider").mx(8.0).my(4.0).h(1.0).fill(p.border_muted).a11y_hidden()
+pub(crate) fn action_divider(p: &Pal, key: &'static str) -> El {
+    el().key(key).mx(8.0).my(4.0).h(1.0).fill(p.border_muted).a11y_hidden()
 }
 
 fn actions(p: &Pal, home: bool, automations_open: bool, settings_open: bool) -> Vec<El> {
@@ -475,7 +475,7 @@ fn actions(p: &Pal, home: bool, automations_open: bool, settings_open: bool) -> 
         .on_press(|s: &mut App, tx: &mut Tx| crate::automations::toggle(s, tx));
     let settings = action_row(p, "vertical-tabs-settings", &ic::SETTINGS_GEAR, t!("sidebar.settings"), crate::keymap::Bind::Settings.keycaps(), settings_open)
         .on_press(App::toggle_settings);
-    vec![new, search, home, action_divider(p), automations, settings]
+    vec![home, action_divider(p, "sidebar-home-divider"), new, search, action_divider(p, "sidebar-action-divider"), automations, settings]
 }
 
 /// The sidebar's list: shares `App::nav_surface` with `App::nav_order` so rendered order and

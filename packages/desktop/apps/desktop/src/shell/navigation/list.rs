@@ -287,12 +287,13 @@ pub fn view(s: &App, p: &Pal) -> El {
         col()
             .w_full()
             .gap(3.0)
-            .child(new_btn.on_press(|s: &mut App, tx: &mut Tx| s.new_session(tx)))
-            .child(search.on_press(App::open_session_search))
             .child(home.on_press(|s: &mut App, tx: &mut Tx| {
                 s.toggle_home(tx);
             }))
-            .child(crate::view::sidebar::action_divider(p))
+            .child(crate::view::sidebar::action_divider(p, "sidebar-home-divider"))
+            .child(new_btn.on_press(|s: &mut App, tx: &mut Tx| s.new_session(tx)))
+            .child(search.on_press(App::open_session_search))
+            .child(crate::view::sidebar::action_divider(p, "sidebar-action-divider"))
             .child(automations.on_press(|s: &mut App, tx: &mut Tx| crate::automations::toggle(s, tx)))
             .child(settings.on_press(App::toggle_settings))
     });
