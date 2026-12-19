@@ -482,7 +482,10 @@ impl App {
 /// ([`shell_hidden`]). The pickers start 4 after it (`ms-1`): the toolbar's 2 pt gap and its
 /// own 2.
 pub fn trigger(s: &App, p: &Pal) -> El {
-    let open = s.kernel.slots.get(&ADD_MENU).open();
+    shell_hidden(s, trigger_face(p, s.kernel.slots.get(&ADD_MENU).open()))
+}
+
+pub(crate) fn trigger_face(p: &Pal, open: bool) -> El {
     let mut b = el()
         .key("add")
         .role("button")
@@ -514,7 +517,7 @@ pub fn trigger(s: &App, p: &Pal) -> El {
             .hover(p.hover)
             .press(p.pressed);
     }
-    shell_hidden(s, b)
+    b
 }
 
 /// The + button and the pickers in shell mode: still in their places, faded out over 200 ms

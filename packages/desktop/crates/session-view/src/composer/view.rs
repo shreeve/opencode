@@ -1,11 +1,13 @@
 use std::borrow::Cow;
 
+pub(super) mod preview;
+
 use rune::{Color, El, TextEdit, TextStyle, Transition, col, el, icon, row};
 use rune_theme_opencode::icons as ic;
 
 use super::{
     COMPOSER_MAX_H, ComposerHost, RADIUS, SHELL_PROMPT, attachments, composer_fill, field_menu,
-    ready, record_send_click, stop_from_click, stop_glyph_swap, stopping, submit_button,
+    ready, record_send_click, stop_from_click, stop_glyph_swap, submit_button,
     submit_ink,
 };
 use crate::palette::{Elevate as _, Pal};
@@ -422,11 +424,10 @@ pub fn request_dock<S: ComposerHost>(s: &S, p: &Pal) -> Option<El> {
 }
 
 fn prompt_multiline(edit: &TextEdit, scope: &str, min_editor_h: f32) -> bool {
-    edit.text.contains('\n')
-        || (scope.is_empty()
-            && !edit.text.is_empty()
-            && rune::memo::layout_with("prompt", move |r| r[3] > min_editor_h + 0.5)
-                .unwrap_or(false))
+    if edit.text.is_empty() { return false; }
+    if edit.text.contains('\n') { return true; }
+    let field = if scope.is_empty() { Cow::Borrowed("prompt") } else { Cow::Owned(format!("{scope}-prompt")) };
+    rune::memo::layout_with(&field, move |r| r[3] > min_editor_h + 0.5).unwrap_or(false)
 }
 
 struct PromptPadPrep<'a> {
@@ -612,7 +613,7 @@ pub fn composer_with_region<S: ComposerHost, P: std::ops::Deref<Target = Pal>>(
     region: &rune::RetainedRegion,
     sync_pal: impl Fn(&S, &mut rune::Cx<S>) -> P + 'static,
 ) -> El {
-    composer_build(s, p, "", move |_, _, _| {
+    composer_build(s, p, "", None, move |_, _, _| {
         col()
             .key("editor-pad-host")
             .transition(Transition::none())
@@ -631,17 +632,19 @@ pub fn composer_with_region<S: ComposerHost, P: std::ops::Deref<Target = Pal>>(
 
 /// Renders the shared composer, keyed `{scope}-composer` when `scope` isn't empty.
 pub fn composer_in<S: ComposerHost>(s: &S, p: &Pal, scope: &str) -> El {
-    composer_build(s, p, scope, build_prompt_pad)
+    composer_build(s, p, scope, None, build_prompt_pad)
 }
 
 fn composer_build<S: ComposerHost>(
     s: &S,
     p: &Pal,
     scope: &str,
+    preview: Option<preview::ComposerPreview<'_>>,
     make_pad: impl FnOnce(&S, &Pal, &str) -> El,
 ) -> El {
-    let docked = s.composer_docked_actions() && scope.is_empty();
-    let shell = s.composer_shell_mode();
+    let interactive = preview.is_none();
+    let docked = scope.is_empty() && interactive && s.composer_docked_actions();
+    let shell = preview.as_ref().map_or_else(|| s.composer_shell_mode(), |v| v.shell);
     let prompt_font = if shell {
         SHELL_PROMPT
     } else {
@@ -649,14 +652,17 @@ fn composer_build<S: ComposerHost>(
     };
     let min_editor_h = editor_min_h(prompt_font);
 
-    let ready = ready(s);
-    let busy = s.composer_busy();
-    let stop = stopping(s);
+    let ready = preview.as_ref().map_or_else(|| ready(s), |v| v.ready);
+    let busy = preview.as_ref().map_or_else(|| s.composer_busy(), |v| v.busy);
+    let dictating = interactive && s.composer_dictating();
+    let stop = busy && !ready && !dictating;
     // Send finishes a dictation and sends its words, so it stays live while one runs.
     let submit = (!docked).then(|| {
-        let live = ready || stop || s.composer_dictating();
+        let live = ready || stop || dictating;
         let b = submit_button_face(p, stop, shell, live);
-        if live {
+        if !interactive {
+            b.key(format!("{scope}-submit"))
+        } else if live {
             let surface = super::submit_id(s, scope);
             b.on_press(move |s: &mut S, tx: &mut rune::Tx| {
                 if stop {
@@ -674,12 +680,12 @@ fn composer_build<S: ComposerHost>(
             b
         }
     });
-    let face = s.composer_face(p);
-    let flight = (scope.is_empty() && opencode_i18n::direction() != opencode_i18n::Direction::Rtl)
+    let face = interactive.then(|| s.composer_face(p)).flatten();
+    let flight = (interactive && scope.is_empty() && opencode_i18n::direction() != opencode_i18n::Direction::Rtl)
         .then(|| s.composer_flight_key())
         .flatten();
-    let flight_dest = s.composer_flight_destination();
-    let held = s.composer_held_height();
+    let flight_dest = interactive && s.composer_flight_destination();
+    let held = interactive.then(|| s.composer_held_height()).flatten();
     let box_el = composer_box_shell(
         p,
         ComposerBoxSpec {
@@ -688,8 +694,8 @@ fn composer_build<S: ComposerHost>(
             shell,
             min_editor_h,
             has_face: face.is_some(),
-            face_bare: s.composer_face_bare(),
-            border_underlay: s.composer_border_underlay(),
+            face_bare: interactive && s.composer_face_bare(),
+            border_underlay: preview.as_ref().map_or_else(|| s.composer_border_underlay(), |v| v.border_underlay),
             flight: flight.as_deref(),
             held,
         },
@@ -697,15 +703,20 @@ fn composer_build<S: ComposerHost>(
     .on_hover_change(|s: &mut S, inside, _: &mut rune::Tx| {
         s.composer_set_hovered(inside);
     });
-    let fade = held.is_some() || prompt_multiline(s.composer_edit(), scope, min_editor_h);
+    let edit = preview.as_ref().map_or_else(|| s.composer_edit(), |v| v.edit);
+    let fade = held.is_some() || prompt_multiline(edit, scope, min_editor_h);
     match face {
         Some(face) => box_el.children(face),
         None => {
-            let pad = make_pad(s, p, scope);
-            let scrolled = crate::scroller::scroller("editor-scroll")
+            let viewport = prompt_viewport_face(fade, held.is_some());
+            let (key, viewport, pad) = match &preview {
+                Some(v) => (format!("{scope}-editor-scroll"), viewport, preview::pad(p, v, prompt_font, fade)),
+                None => ("editor-scroll".to_owned(), s.composer_viewport(viewport), make_pad(s, p, scope)),
+            };
+            let scrolled = crate::scroller::scroller(key)
                 .bar(crate::scroller::Bar::Styled(crate::scroller::native_bar(p)))
-                .build::<S>(p, prompt_viewport_face(fade, held.is_some()), pad);
-            let face_tr = s.composer_face_transition();
+                .build::<S>(p, viewport, pad);
+            let face_tr = if interactive { s.composer_face_transition() } else { Transition::none() };
             let editor = editor_frame(
                 face_tr,
                 held.is_some(),
@@ -714,16 +725,24 @@ fn composer_build<S: ComposerHost>(
                 min_editor_h,
                 scrolled,
             );
-            let toolbar = (!docked || !shell).then(|| {
+            let (items, trailing_items, chips) = if let Some(v) = preview {
+                let chips = if shell { None } else { attachments::preview_chips(s, p, v.files, v.paths, v.cards) };
+                (v.items, v.trailing, chips)
+            } else {
                 // `trailing` hands its resolved model/agent meta to `items` through a one-shot
                 // thread-local, so it must run first within this build.
-                let trailing_items = s.composer_toolbar_trailing(p, scope);
-                let items = s.composer_toolbar_items(p, scope, busy && ready);
-                toolbar_frame(face_tr, flight.as_deref(), items, trailing_items, submit)
-            });
-            let secret = (!shell).then(|| s.composer_secret_editor(p)).flatten();
-            let chips = (!shell).then(|| attachments::chips(s, p)).flatten();
-            finish_composer_box(box_el, secret, chips, s.composer_before_editor(p), editor, toolbar).on_press(
+                let (items, trailing) = if docked && shell { (Vec::new(), Vec::new()) } else {
+                    let trailing = s.composer_toolbar_trailing(p, scope);
+                    (s.composer_toolbar_items(p, scope, busy && ready), trailing)
+                };
+                (items, trailing, (!shell).then(|| attachments::chips(s, p)).flatten())
+            };
+            let toolbar = (!docked || !shell).then(|| toolbar_frame(face_tr, flight.as_deref(), items, trailing_items, submit));
+            let secret = (interactive && !shell).then(|| s.composer_secret_editor(p)).flatten();
+            let before = interactive.then(|| s.composer_before_editor(p)).flatten();
+            let card = finish_composer_box(box_el, secret, chips, before, editor, toolbar);
+            if !interactive { return card.inert(); }
+            card.on_press(
                 |s: &mut S, tx: &mut rune::Tx| {
                     if !s.composer_edit().focused {
                         let end = s.composer_edit().text.len();
