@@ -401,12 +401,21 @@ fn parked(s: &App, p: &Pal, route: &Route) -> El {
             t!("ui.promptInput.placeholder.normal", slash = "/", at = "@")
         }
     });
+    let (font, ink) = if preview.is_none() {
+        (UI, p.muted)
+    } else if cfg!(not(target_arch = "wasm32")) && p.theme == 0 && !p.dark && !p.forced
+        && let Some(ink) = opencode_ui::palette::token(false, "text-text-body-inactive")
+    {
+        (session_view::style::bubble_font(p.dark), ink)
+    } else {
+        (UI, p.text)
+    };
     let target = route.clone();
     let input = col().key(format!("preview-input-{id}")).h(82.0).shrink_by(0.0)
         .mx(16.0).mb(16.0).px(12.0).py(12.0).radius(14.0).border(1.0, p.border)
         .role("button").focusable(true).focus_inset(p)
         .on_press(move |s: &mut App, tx: &mut Tx| activate(s, &target, tx))
-        .child(text(label).font(UI).color(if preview.is_some() { p.text } else { p.muted }).truncate());
+        .child(text(label).font(font).color(ink).truncate());
     pane = pane.child(input);
     if matches!(route, Route::Draft(_)) { pane = pane.child(spacer()); }
     let click = route.clone();
