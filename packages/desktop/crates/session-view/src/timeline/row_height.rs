@@ -35,6 +35,46 @@ const USER_FOLDED_CAP: f32 = (crate::fold::SHOW as f32) * USER_LINE_H + 20.0;
 #[derive(Clone, Copy)]
 pub(super) struct LayoutInfo { pub(super) hash: u64, pub(super) widthless: u64, pub(super) col_w: Option<f32> }
 
+/// Layout key published by `panels::view::resize_handle` while a horizontal divider drag or
+/// sidebar/side-region width spring is in flight.
+pub(super) const ESTIMATE_WIDTH_KEY: &str = "timeline-estimate-width";
+
+fn held_width_bits(r: [f32; 4]) -> u32 {
+    r[2].to_bits()
+}
+
+fn keep_rect_unit(_: [f32; 4]) {}
+
+/// Pre-flight timeline width while a horizontal divider drag or width spring is active. Uses a
+/// single non-capturing `Same::Static` projection so all readers share one `LayoutRead` entry and
+/// invalidate only on hold entry or exit.
+#[inline]
+pub(crate) fn held_width() -> Option<f32> {
+    rune::memo::layout_with(ESTIMATE_WIDTH_KEY, held_width_bits)
+        .map(f32::from_bits)
+        .filter(|w| w.is_finite())
+}
+
+/// Keeps `key` warm in Rune's layout-read cache without tracking geometry changes, returning
+/// whether `key` currently has a recorded rect.
+#[inline]
+pub(crate) fn keep_layout_rect(key: &str) -> bool {
+    rune::memo::layout_with(key, keep_rect_unit).is_some()
+}
+
+/// Returns `true` when `timeline-estimate-width` is active and keeps every key in `keys` warm in
+/// Rune's layout-read cache without tracking width or position changes until settle.
+#[inline]
+pub(crate) fn hold_layout_rects(keys: &[&str]) -> bool {
+    if held_width().is_none() {
+        return false;
+    }
+    for &key in keys {
+        let _ = keep_layout_rect(key);
+    }
+    true
+}
+
 /// 4 pt bucketed column width for wrap-sensitive `Calls::Files` height-shape checks.
 #[inline]
 pub(super) fn files_col_bucket<S: TimelineHost>(s: &S) -> Option<u32> {
@@ -428,6 +468,8 @@ trait MarkdownSink {
     fn push_table_row(&mut self);
 }
 
+const _: Option<&dyn MarkdownSink> = None;
+
 struct DirectTotals { col_w_tenths: usize, wrap_code: bool, prose_lines: usize, code_lines: usize, table_rows: usize }
 impl MarkdownSink for DirectTotals {
     #[inline]
@@ -443,13 +485,14 @@ impl MarkdownSink for DirectTotals {
     fn push_table_row(&mut self) { self.table_rows = self.table_rows.saturating_add(1); }
 }
 
-fn flush_mode<K: MarkdownSink>(mode: &mut ScanMode, sink: &mut K) {
+fn flush_mode(mode: &mut ScanMode, sink: &mut dyn MarkdownSink) {
     if let ScanMode::Prose(acc) = std::mem::replace(mode, ScanMode::Idle) {
         sink.push_prose(ProseAcc::join(acc.prev_tenths, acc.last_tenths));
     }
 }
 
-fn step_markdown_line<K: MarkdownSink>(mode: &mut ScanMode, sink: &mut K, raw: &str) -> ScanEffect {
+#[inline(never)]
+fn step_markdown_line(mode: &mut ScanMode, sink: &mut dyn MarkdownSink, raw: &str) -> ScanEffect {
     let line = raw.strip_suffix('\r').unwrap_or(raw);
     // Inside a fence, strip AT MOST the fence's own `quote_depth` so literal `> ``` ` cannot close it.
     if let ScanMode::Fence { marker, len, wrappable, quote_depth: qd } = *mode {
@@ -546,7 +589,8 @@ fn step_markdown_line<K: MarkdownSink>(mode: &mut ScanMode, sink: &mut K, raw: &
     ScanEffect::Continue
 }
 
-fn scan_markdown<K: MarkdownSink>(body: &str, sink: &mut K) -> bool {
+#[inline(never)]
+fn scan_markdown(body: &str, sink: &mut dyn MarkdownSink) -> bool {
     let mut mode = ScanMode::Idle;
     for raw in cap_utf8(body, ESTIMATE_MAX_BYTES).split('\n') {
         if matches!(step_markdown_line(&mut mode, sink, raw), ScanEffect::Bail) { return false; }
