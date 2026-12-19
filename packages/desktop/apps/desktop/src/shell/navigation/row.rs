@@ -120,7 +120,7 @@ fn render_draft_row(s: &App, p: &Pal, d: &DraftRow, selected: bool, pos: usize, 
             render_draft_row_inner(p, &uid, &id, title, true, pos, size)
         });
     }
-    let title = crate::tabs::draft_title(Some(&d.draft.preview));
+    let title = crate::tabs::draft_title(super::drafts::draft_text_untracked(s, &d.draft.id));
     wrap.child(render_draft_row_inner(p, d.uid.as_str(), d.draft.id.as_ref(), title, selected, pos, size))
 }
 

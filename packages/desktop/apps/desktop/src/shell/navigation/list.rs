@@ -284,18 +284,16 @@ pub fn view(s: &App, p: &Pal) -> El {
         let search = action_btn(p, "nav-search", &ic::MAGNIFYING_GLASS, t!("command.session.search"), false);
         let automations = action_btn(p, "nav-automations", &crate::automations::CLOCK, t!("automations.title"), auto_active);
         let settings = action_btn(p, "nav-settings", &ic::SETTINGS_GEAR, t!("sidebar.settings"), settings_open);
-        col()
-            .w_full()
-            .gap(3.0)
-            .child(home.on_press(|s: &mut App, tx: &mut Tx| {
+        col().w_full().gap(3.0).children(crate::view::sidebar::action_rows(
+            p,
+            home.on_press(|s: &mut App, tx: &mut Tx| {
                 s.toggle_home(tx);
-            }))
-            .child(crate::view::sidebar::action_divider(p, "sidebar-home-divider"))
-            .child(new_btn.on_press(|s: &mut App, tx: &mut Tx| s.new_session(tx)))
-            .child(search.on_press(App::open_session_search))
-            .child(crate::view::sidebar::action_divider(p, "sidebar-action-divider"))
-            .child(automations.on_press(|s: &mut App, tx: &mut Tx| crate::automations::toggle(s, tx)))
-            .child(settings.on_press(App::toggle_settings))
+            }),
+            automations.on_press(|s: &mut App, tx: &mut Tx| crate::automations::toggle(s, tx)),
+            settings.on_press(App::toggle_settings),
+            new_btn.on_press(App::new_session),
+            search.on_press(App::open_session_search),
+        ))
     });
 
     let shelf_idx = settings.running_tray().then_some(list_view.shelf_idx).flatten();

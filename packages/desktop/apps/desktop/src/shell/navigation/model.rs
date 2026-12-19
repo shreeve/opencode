@@ -179,7 +179,6 @@ pub struct NavDraft {
     pub id: Box<str>,
     pub server: ServerKey,
     pub project_id: Option<Box<str>>,
-    pub preview: Box<str>,
     pub updated: i64,
 }
 
@@ -250,7 +249,6 @@ impl ViewInput {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SectionKind {
-    Drafts,
     Pinned,
     /// A person's own section, right under the pins.
     User,

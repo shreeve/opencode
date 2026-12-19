@@ -256,9 +256,10 @@ fn poll(s: &mut App, tx: &mut Tx) -> bool {
 }
 
 impl App {
-    /// Whether a strip lists `tab`: on a shown server, and not still waiting to come in.
+    /// Manual sidebar drafts follow the same visibility rules as the session list.
     pub(crate) fn tab_in_strip(&self, tab: &Tab) -> bool {
         self.tab_visible(tab) && !coming(self, tab)
+            && (!tab.is_draft() || !crate::tabs::sections::on(self) || crate::shell::navigation::drafts::shown(self, &tab.id))
     }
 
     /// Whether vertical sidebar tabs should smoothly animate on interactive close and ⇧⌘T reopen.

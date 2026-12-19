@@ -448,11 +448,13 @@ fn native_header(s: &App, p: &Pal, lights_end: f32, header_slots: Vec<El>) -> El
     rune::region_with("sidebar-header", inputs, || build_row(None))
 }
 
-pub(crate) fn action_divider(p: &Pal, key: &'static str) -> El {
-    el().key(key).mx(8.0).my(4.0).h(1.0).fill(p.border_muted).a11y_hidden()
+/// Keep session actions next to the list in both automatic and manual layouts.
+pub(crate) fn action_rows(p: &Pal, home: El, automations: El, settings: El, new: El, search: El) -> [El; 6] {
+    let divider = el().key("sidebar-action-divider").mx(8.0).my(4.0).h(1.0).fill(p.border_muted).a11y_hidden();
+    [home, automations, settings, divider, new, search]
 }
 
-fn actions(p: &Pal, home: bool, automations_open: bool, settings_open: bool) -> Vec<El> {
+fn actions(p: &Pal, home: bool, automations_open: bool, settings_open: bool) -> [El; 6] {
     let new = action_row(p, "new", &ic::EDIT, t!("command.session.new"), crate::keymap::Bind::TabNew.keycaps(), false)
         .matched(super::titlebar::NAV_NEW).matched_crop().motion(GLIDE)
         .preserve_focus_on_press(true)
@@ -475,7 +477,7 @@ fn actions(p: &Pal, home: bool, automations_open: bool, settings_open: bool) -> 
         .on_press(|s: &mut App, tx: &mut Tx| crate::automations::toggle(s, tx));
     let settings = action_row(p, "vertical-tabs-settings", &ic::SETTINGS_GEAR, t!("sidebar.settings"), crate::keymap::Bind::Settings.keycaps(), settings_open)
         .on_press(App::toggle_settings);
-    vec![home, action_divider(p, "sidebar-home-divider"), new, search, action_divider(p, "sidebar-action-divider"), automations, settings]
+    action_rows(p, home, automations, settings, new, search)
 }
 
 /// The sidebar's list: shares `App::nav_surface` with `App::nav_order` so rendered order and
