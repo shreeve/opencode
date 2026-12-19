@@ -5,6 +5,7 @@ use opencode_feature_settings::new_navigation::RowAction;
 use opencode_i18n::t;
 use opencode_ui::focus::FocusExt;
 use opencode_ui::palette::Pal;
+use opencode_ui::popup::{self, Item, Menu};
 use opencode_ui::virtual_key::{format_u64, with_prefixed_key, with_stack_key_parts};
 use rune::{Color, El, GrowthSpec, TextStyle, Tx, col, el, icon, row, text};
 use rune_theme_opencode::icons as ic;
@@ -142,6 +143,7 @@ fn render_draft_row_inner(p: &Pal, uid: &str, id: &str, title: String, selected:
     with_prefixed_key("nav-draft-", id, |draft_key| {
         rune::memo(draft_key, ver, || {
             let uid = uid.to_owned();
+            let close_uid = uid.clone();
             row()
                 .key(draft_key)
                 .role("button")
@@ -159,6 +161,15 @@ fn render_draft_row_inner(p: &Pal, uid: &str, id: &str, title: String, selected:
                 .hover(if selected { p.pressed } else { p.hover })
                 .focus_inset(p)
                 .on_press(move |s: &mut App, tx: &mut Tx| s.select_tab(&uid, tx))
+                .on_secondary_press(move |s: &mut App, press, tx| {
+                    let uid = close_uid.clone();
+                    let menu = Menu::new(t!("rune.search.draft")).item(Item::new("close", t!("common.close")));
+                    popup::open(s, menu, press, tx, move |s, picked, tx| {
+                        if picked == Some("close") {
+                            s.close_tab_animated(&uid, tx);
+                        }
+                    });
+                })
                 .child(icon(&ic::EDIT, 14.0).color(p.icon_muted))
                 .child(
                     // Draft rows match session rows: faint idle and text selected.
