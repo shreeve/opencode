@@ -482,6 +482,11 @@ fn slot<T: 'static>(s: &App, k: &'static Slot<T>) -> CellVer {
     slot_ver(s, k)
 }
 
+fn working_jobs_stamp(s: &App) -> CellVer {
+    let _ = s.kernel.slots.get(&crate::subagents::WORKING_JOBS);
+    (s.kernel.slots.cell_id(&crate::subagents::WORKING_JOBS), crate::view::sidebar::list_stamp::working_jobs_sidebar_digest(s))
+}
+
 pub(crate) fn reply_prune_stamp(s: &App) -> ReplyPruneStamp {
     ReplyPruneStamp {
         source: untracked_ver(&s.source),
@@ -545,9 +550,11 @@ fn can_fast_path_selection(
     if prev_route == next_route {
         return true;
     }
-    if !rune::Tracked::untracked(&s.requests).is_empty() {
-        return false;
-    }
+    let requests = rune::Tracked::untracked(&s.requests);
+    let touches_request = |id: &str| {
+        let root = s.root_of(id);
+        requests.iter().any(|(sid, _)| sid.as_str() == id || sid.as_str() == root || s.root_of(sid) == root)
+    };
     let here = crate::servers::runtime::active(s);
     let closed = rune::Tracked::untracked(&s.project_state.closed);
     let is_closed = |pid: &str| !pid.is_empty() && closed.iter().any(|c| c == pid);
@@ -563,7 +570,7 @@ fn can_fast_path_selection(
         let Some(info) = s.session_untracked(old_id) else {
             return false;
         };
-        if info.unread() {
+        if info.unread() || (!requests.is_empty() && touches_request(old_id)) {
             return false;
         }
         if !closed.is_empty() {
@@ -589,7 +596,7 @@ fn can_fast_path_selection(
         let Some(info) = s.session_untracked(new_id) else {
             return false;
         };
-        if info.unread() {
+        if info.unread() || (!requests.is_empty() && touches_request(new_id)) {
             return false;
         }
         let Some(new_nav) = find_session(new_id, &mut key_buf) else {
@@ -621,9 +628,9 @@ pub(crate) fn read_cache_stamp(s: &App) -> NavCacheStamp {
         rest: NavInputStamp {
             source: tracked(&s.source),
             sessions: crate::view::sidebar::list_stamp::stamp(s),
-            projects: tracked(&s.projects),
+            projects: { let _ = &*s.projects; crate::session_cost::projects_structural_version(s) },
             running: tracked(&s.running),
-            working_jobs: slot(s, &crate::subagents::WORKING_JOBS),
+            working_jobs: working_jobs_stamp(s),
             requests: tracked(&s.requests),
             pending: tracked(&s.pending),
             inboxes: tracked(&s.inboxes),
