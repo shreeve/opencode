@@ -237,13 +237,16 @@ pub fn project(input: &ViewInput, settings: &NavigationSettings, prev: Option<&L
     };
 
     let flatten = FlattenCtx { input, children: &children, must_show: &must_show, listed_below: &listed_below, cmp_recent: &cmp_recent };
-    // Resolve the displayed titles once per projection, including the localized untitled fallback.
+    // Keep sessions awaiting a title above the named sessions, newest first.
     let titles = (settings.sidebar_sort == SidebarSort::Alphabetic)
-        .then(|| input.sessions.iter().map(|s| crate::tabs::tab_title_cow(&s.title)).collect::<Vec<_>>());
+        .then(|| input.sessions.iter().map(|s| crate::tabs::named_tab_title(&s.title)).collect::<Vec<_>>());
     let build_entries = |mut list: Vec<usize>, sort: &dyn Fn(&usize, &usize) -> Ordering| -> Vec<SessionEntry> {
         if let Some(titles) = &titles {
-            list.sort_unstable_by(|&a, &b| {
-                rune::text::compare_names(&titles[a], &titles[b]).then_with(|| input.sessions[a].key.cmp(&input.sessions[b].key))
+            list.sort_unstable_by(|&a, &b| match (&titles[a], &titles[b]) {
+                (None, None) => cmp_recent(&a, &b),
+                (None, Some(_)) => Ordering::Less,
+                (Some(_), None) => Ordering::Greater,
+                (Some(x), Some(y)) => rune::text::compare_names(x, y).then_with(|| input.sessions[a].key.cmp(&input.sessions[b].key)),
             });
         } else {
             list.sort_unstable_by(sort);
