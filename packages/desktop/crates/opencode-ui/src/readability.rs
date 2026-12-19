@@ -109,7 +109,47 @@ impl LookSource {
     }
 }
 
+/// The window's body style also applies to off-screen line measurement and folding.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Body {
+    Theme,
+    Light,
+    LightInactive,
+}
+
+impl Body {
+    pub fn for_window(p: &crate::palette::Pal, blurred: bool) -> Self {
+        if !default_light(p.theme, p.dark, p.forced) {
+            Self::Theme
+        } else if blurred {
+            Self::LightInactive
+        } else {
+            Self::Light
+        }
+    }
+}
+
+pub(crate) fn default_light(theme: usize, dark: bool, forced: bool) -> bool {
+    cfg!(not(target_arch = "wasm32")) && theme == 0 && !dark && !forced
+}
+
+pub(crate) fn body_font() -> Option<rune::TextStyle> {
+    if body() == Body::Theme {
+        return None;
+    }
+    let family = if cfg!(target_os = "macos") {
+        "System Font"
+    } else if cfg!(target_os = "windows") {
+        "Segoe UI"
+    } else {
+        "system-ui, Cantarell, Noto Sans"
+    };
+    let size = if active() { 14.5 } else { crate::style::MD.size };
+    Some(rune::TextStyle::new(size, 400.0).family(rune::Family::Named(family)).lh(19.0))
+}
+
 thread_local! {
+    static BODY: Cell<Body> = const { Cell::new(Body::Theme) };
     static ACTIVE: Cell<bool> = const { Cell::new(false) };
     /// Whether the active text renderer dilates light stems (e.g. `FontSmoothing::On` / `Windfoil`).
     static DILATED: Cell<bool> = const { Cell::new(false) };
@@ -126,6 +166,14 @@ thread_local! {
 pub fn set_frame(active: bool, dilated: bool) {
     ACTIVE.set(active);
     DILATED.set(dilated);
+}
+
+pub fn set_body(body: Body) -> Body {
+    BODY.replace(body)
+}
+
+pub fn body() -> Body {
+    BODY.get()
 }
 
 /// Pushes this frame's live ⌥⇧⌘K `Tables` knob values before view and row building.
@@ -216,4 +264,5 @@ pub fn stamp() -> u16 {
         | ((TABLE_FADE.get() as u16) << 8)
         | (u16::from(USER_MARKDOWN.get()) << 10)
         | ((TABLE_COLUMNS.get() as u16) << 11)
+        | (u16::from(body() != Body::Theme) << 12)
 }

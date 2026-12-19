@@ -211,7 +211,7 @@ pub fn user_bubble<S: TimelineHost>(
     } = place;
     let open = s.user_menu_open_on(id);
     let chrome = ui::user_bubble_shell(p, pending, above, below, glow);
-    let ink = if pending { p.muted } else { p.text };
+    let ink = if pending { p.muted } else { p.body };
     let inline = quotes.is_some() && s.inline_quotes();
     let has_body = !body.trim().is_empty();
     let quotes_beside = !inline && quotes.is_some() && has_body;

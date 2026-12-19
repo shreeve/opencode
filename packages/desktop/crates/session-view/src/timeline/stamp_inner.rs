@@ -63,6 +63,7 @@ pub(super) fn build_row_ctx(
             software_decorative_reduced,
             inp.smooth_timeline,
             inp.reduced_motion,
+            p.body == p.inactive_body,
         ],
         inp.source_id,
         [

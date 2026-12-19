@@ -236,6 +236,7 @@ pub fn app(s: &App, cx: &mut Cx<App>) -> El {
     crate::diagram::prepare(s);
     crate::files::split::prepare_link_tip(s);
     cx.reduced_motion(reduced);
+    let body_tracks_focus = opencode_ui::readability::body() != opencode_ui::readability::Body::Theme;
     let mut inner = match *s.fixture_run.stage {
         Some(st) => {
             cx.time_scale(crate::knobs::time_scale(s));
@@ -281,11 +282,11 @@ pub fn app(s: &App, cx: &mut Cx<App>) -> El {
             if !changed { tx.live_only(); }
         })
         .on_key_up(|s: &mut App, ev, tx| crate::dictation::key_up(s, ev, tx))
-        .on_window_focus(|s: &mut App, focused, tx| {
+        .on_window_focus(move |s: &mut App, focused, tx| {
             let epoch_before = rune::tracked::current_mutation_epoch();
             let plugin_before = crate::plugin_host::epoch();
             let was_blurred = rune::Tracked::untracked(&s.plugins).window_blurred.replace(!focused);
-            let mut changed = false;
+            let mut changed = body_tracks_focus && was_blurred == focused;
             if focused {
                 crate::rune_mcp::on_active(s);
             } else {

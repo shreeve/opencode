@@ -382,6 +382,15 @@ fn timeline_inner<S: TimelineHost>(
         0.0
     };
     crate::style::set_sticky_top(sticky);
+    // Capture this pane's ink before the virtual rows are built beside other sessions.
+    use opencode_ui::readability::{Body, body};
+    let dim = match body() {
+        Body::Theme => false,
+        Body::Light => s.displayed_session_id() != Some(id),
+        Body::LightInactive => true,
+    };
+    let inactive = dim.then(|| Pal { body: p.inactive_body, ..*p });
+    let p = inactive.as_ref().unwrap_or(p);
     crate::knobs::sync_tables(s.knobs());
     let (word_fade, growth_spec) =
         chrome::stream_growth_spec(s.knobs(), s.software_decorative_reduced());

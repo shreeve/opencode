@@ -14,7 +14,7 @@ use crate::palette::Pal;
 // Markdown
 
 pub fn markdown_view<S: TimelineHost>(p: &Pal, src: &str, fade: f32, streaming: bool) -> El {
-    markdown_tinted::<S>(p, src, fade, streaming, p.text, crate::style::content_w())
+    markdown_tinted::<S>(p, src, fade, streaming, p.body, crate::style::content_w())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -57,7 +57,7 @@ fn table_bleed_style_inner(
         Some(sc) if !sc.has(FLAG_PIPE) => (genui_w(), false),
         _ => md_width(body),
     };
-    (markdown_style(p, p.text, width), bool_code_ov, col_w, 0.0)
+    (markdown_style(p, p.body, width), bool_code_ov, col_w, 0.0)
 }
 
 /// Resolved top-level row container geometry and `MarkdownStyle` for a reply segment.
@@ -254,7 +254,7 @@ fn markdown_view_outlined(
             &prep.seg_scope,
             &prep.segment,
             fade,
-            markdown_style(p, p.text, width),
+            markdown_style(p, p.body, width),
             bool_code_ov,
             highlights,
             false,

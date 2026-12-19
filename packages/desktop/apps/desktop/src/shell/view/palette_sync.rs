@@ -1,6 +1,7 @@
 //! Per-window palette, contrast, readability, accessibility, and `RenderTier` thread-local sync
 //! shared between `view::app` and isolated `RetainedRegion` builders.
 
+use opencode_ui::readability::{self, Body};
 use rune::Cx;
 
 use crate::App;
@@ -13,12 +14,14 @@ pub(crate) struct WindowPalette {
     pal: std::sync::Arc<Pal>,
     _render_tier: opencode_ui::style::RenderTierGuard,
     prev_a11y_active: Option<bool>,
+    prev_body: Body,
 }
 
 impl Drop for WindowPalette {
     fn drop(&mut self) {
         if let Some(prev) = self.prev_a11y_active {
             opencode_ui::style::set_a11y_active(prev);
+            readability::set_body(self.prev_body);
         }
     }
 }
@@ -87,5 +90,7 @@ fn sync_window_palette_inner(
     opencode_ui::readability::set_frame(s.settings.readability(), dilated);
     opencode_ui::odometer::set_reduced_motion(s.effective_reduced_motion(cx.system_reduced_motion()));
     let _render_tier = opencode_ui::style::enter_render_tier(cx.render_tier());
-    WindowPalette { pal: pal(s.dark(cx)), _render_tier, prev_a11y_active }
+    let pal = pal(s.dark(cx));
+    let body = Body::for_window(&pal, rune::Tracked::untracked(&s.plugins).window_blurred.get());
+    WindowPalette { pal, _render_tier, prev_a11y_active, prev_body: readability::set_body(body) }
 }

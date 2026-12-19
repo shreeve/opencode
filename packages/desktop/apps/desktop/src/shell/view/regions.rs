@@ -9,7 +9,7 @@ use super::*;
 /// plugins' sidebar items and measured scrollbar gutters, which are shared with its inner regions.
 pub(super) fn sidebar_region(s: &App, p: &Pal) -> El {
     let inputs = sidebar::region_inputs(s, p);
-    rune::region_with("sidebar", inputs, || sidebar(s, p))
+    rune::region_with("sidebar", inputs, || sidebar(s, &Pal { bg_deep: p.sidebar, ..*p }))
 }
 
 pub(super) fn pin_to_main(
