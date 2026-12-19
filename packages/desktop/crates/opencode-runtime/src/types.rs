@@ -202,7 +202,7 @@ pub const ZOOM_MAX: f32 = 3.0;
 
 /// Desktop's zoom levels (`desktopZoomLevels`, Chromium's from 50% to 200%): the zoom keys and
 /// Appearance › Zoom each pick one.
-pub const ZOOM_LEVELS: [f32; 11] = [0.5, 0.67, 0.75, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0];
+pub const ZOOM_LEVELS: [f32; 12] = [0.5, 0.67, 0.75, 0.8, 0.85, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0];
 
 /// The level after `zoom` in `dir`'s direction (`nextDesktopZoomLevel`), from wherever a pinch
 /// left it; `dir` 0 resets.
