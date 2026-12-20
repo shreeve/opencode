@@ -13,6 +13,8 @@ use crate::palette::{Pal, pal};
 pub(crate) struct WindowPalette {
     pal: std::sync::Arc<Pal>,
     _render_tier: opencode_ui::style::RenderTierGuard,
+    _system_accent: opencode_ui::SystemAccentGuard,
+    _pal_scope: crate::palette::PalGuard,
     prev_a11y_active: Option<bool>,
     prev_body: Body,
 }
@@ -90,7 +92,9 @@ fn sync_window_palette_inner(
     opencode_ui::readability::set_frame(s.settings.readability(), dilated);
     opencode_ui::odometer::set_reduced_motion(s.effective_reduced_motion(cx.system_reduced_motion()));
     let _render_tier = opencode_ui::style::enter_render_tier(cx.render_tier());
-    let pal = pal(s.dark(cx));
-    let body = Body::for_window(&pal, rune::Tracked::untracked(&s.plugins).window_blurred.get());
-    WindowPalette { pal, _render_tier, prev_a11y_active, prev_body: readability::set_body(body) }
+    let _system_accent = opencode_ui::enter_system_accent(cx.core.system_accent);
+    let resolved = pal(s.dark(cx));
+    let _pal_scope = crate::palette::enter(&resolved);
+    let body = Body::for_window(&resolved, rune::Tracked::untracked(&s.plugins).window_blurred.get());
+    WindowPalette { pal: resolved, _render_tier, _system_accent, _pal_scope, prev_a11y_active, prev_body: readability::set_body(body) }
 }
