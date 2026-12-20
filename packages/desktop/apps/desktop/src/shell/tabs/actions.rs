@@ -427,8 +427,7 @@ impl App {
         *self.default_dir = dir;
     }
 
-    /// Whether the active layout lists sessions rather than open tabs, surfacing drafts in a
-    /// dedicated Drafts section (the Sidebar's list).
+    /// Whether the active layout lists all sessions.
     pub(crate) fn uses_drafts_section(&self) -> bool {
         self.settings.new_navigation.recent_list()
     }
@@ -453,19 +452,19 @@ impl App {
     pub(crate) fn new_draft_tab(&mut self, tx: &mut Tx) {
         *self.opening = None;
         self.open_draft_tab();
+        if tabs::sections::on(self) {
+            tx.scroll_to_instant(tabs::sections::SCROLL_KEY, 0.0, 0.0);
+        }
         crate::view::sidebar::rows::start_at_top(self, tx);
     }
 
-    /// Adds a "New session" draft tab in the last folder picked and shows it (`newDraft`).
-    ///
-    /// In session-list layouts (`uses_drafts_section`), where inactive empty drafts are omitted
-    /// from the sidebar, reuses an already-active empty draft on the active server and prunes stale
-    /// empty drafts so repeated "New session" clicks never accumulate hidden empty tabs.
+    /// Both sidebar layouts reuse the active blank draft and omit inactive empty drafts.
     pub(crate) fn open_draft_tab(&mut self) {
         self.clear_header_launch();
         let dir = (*self.default_dir).clone();
         let here = crate::servers::runtime::active(self).clone();
-        let reused = self.uses_drafts_section() && {
+        let manual = tabs::sections::on(self);
+        let reused = (manual || self.uses_drafts_section()) && {
             let current_empty = match &*self.route {
                 Route::Draft(id) if !self.draft_has_content(id) => {
                     self.tabs.iter().find(|t| t.is_draft() && t.id == *id && t.server == here).map(|t| t.id.clone())
@@ -484,7 +483,8 @@ impl App {
         };
         if !reused {
             let id = tabs::draft_id();
-            self.tabs.push(Tab::draft(id.clone(), dir.clone()));
+            let tab = Tab::draft(id.clone(), dir.clone());
+            if manual { self.tabs.insert(0, tab); } else { self.tabs.push(tab); }
             *self.route = Route::Draft(id);
         }
         let _ = self.show_draft();

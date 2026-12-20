@@ -170,11 +170,10 @@ fn draft_text_borrowed<'a>(s: &'a App, r: &'a crate::restore::Restore, id: &str)
     }
 }
 
-/// Untracked preview text for `id`: the live composer (or active queue-edit stash) whenever the
-/// composer holds `id` (including frame-0 unhydrated `Route::Draft`), else the parked draft's
-/// first non-empty line. Shared with `drafts_restore_stamp` and the rows.
-pub(crate) fn draft_text_untracked<'a>(s: &'a App, id: &str) -> Option<&'a str> {
-    draft_text_borrowed(s, s.kernel.slots.untracked(&crate::restore::RESTORE), id)
+/// Sidebar title from the live composer, queue-edit stash, or parked draft.
+pub(crate) fn title_untracked(s: &App, id: &str) -> String {
+    let restore = s.kernel.slots.untracked(&crate::restore::RESTORE);
+    crate::tabs::draft_title(draft_text_borrowed(s, restore, id))
 }
 
 /// Untracked `RESTORE` and live-draft stamp, LRU-memoized on version counters and the cached
@@ -262,13 +261,16 @@ pub(crate) fn drafts_restore_stamp(s: &App) -> u64 {
     out
 }
 
-/// The Sidebar lists sessions, not tabs, so drafts get their own section (`inbox.tsx` `drafts`,
-/// opencode#65525): the open draft and every other draft tab still holding words, newest first.
+/// Keep the active draft and drafts with unsent content (`inbox.tsx` `drafts`, opencode#65525).
+pub(crate) fn shown(s: &App, id: &str) -> bool {
+    matches!(&*s.route, Route::Draft(active) if active == id) || draft_has_content_untracked(s, id)
+}
+
 pub(crate) fn draft_ids(s: &App) -> Vec<String> {
     s.tabs
         .iter()
         .rev()
-        .filter(|t| t.is_draft() && s.tab_visible(t) && (matches!(&*s.route, Route::Draft(id) if *id == t.id) || draft_has_content_untracked(s, &t.id)))
+        .filter(|t| t.is_draft() && s.tab_visible(t) && shown(s, &t.id))
         .map(|t| t.id.clone())
         .collect()
 }
@@ -300,8 +302,6 @@ pub(super) fn collect_drafts_with(
         if !server_included(&t.server) {
             continue;
         }
-        // Single-line draft preview (`packages/app/src/shell/navigation/source.ts:146`).
-        let preview = crate::tabs::draft_title(draft_text_untracked(s, &t.id));
         let mut key = String::with_capacity("draft:".len() + t.id.len());
         key.push_str("draft:");
         key.push_str(&t.id);
@@ -311,7 +311,6 @@ pub(super) fn collect_drafts_with(
             id: id.into_boxed_str(),
             server: t.server.clone(),
             project_id: None,
-            preview: preview.into_boxed_str(),
             updated: now,
         });
     }
@@ -327,9 +326,8 @@ fn collect_drafts(s: &App, now: i64) -> Vec<NavDraft> {
     })
 }
 
-/// Refreshes only `ViewInput.drafts` and patches `ListView`'s `Drafts` section when only
-/// `draft_stamp` changed on the same `Route::Draft`. Returns `None` when the collected drafts are
-/// unchanged so the caller reuses `prev_input` and `prev_list` without allocating.
+/// Rows read their first-line previews directly. Typing can reuse the entire session list
+/// unless the set or order of visible drafts changes.
 pub(super) fn patch_cached_drafts(
     s: &App,
     prev_input: &ViewInput,
@@ -346,10 +344,6 @@ pub(super) fn patch_cached_drafts(
     let mut next_input = prev_input.clone();
     next_input.drafts = SharedSlice::from(next_drafts);
     let next_input = Rc::new(next_input);
-    let next_list = Rc::new(
-        super::view_model::try_patch_drafts(prev_list, &next_input.drafts).unwrap_or_else(|| {
-            super::view_model::project(&next_input, settings, Some(prev_list), super::pin_drag::dropped(s))
-        }),
-    );
+    let next_list = Rc::new(super::view_model::project(&next_input, settings, Some(prev_list), super::pin_drag::dropped(s)));
     Some((next_input, next_list))
 }

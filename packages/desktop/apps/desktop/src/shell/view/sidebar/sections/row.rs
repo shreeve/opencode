@@ -252,7 +252,8 @@ fn tab_meta<'a>(
     let st = sec::state(s);
     let uid = t.uid_str();
     let draft = t.is_draft();
-    let face = crate::view::tab_strip::face(s, t);
+    let mut face = crate::view::tab_strip::face(s, t);
+    if draft { face.title = crate::shell::navigation::drafts::title_untracked(s, &t.id); }
     let target = crate::view::tab_strip::target(s, t);
     let marked = !preview_only && menu_on == Some(&target);
     let picked = st.selection.contains(uid);

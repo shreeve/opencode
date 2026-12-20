@@ -263,7 +263,6 @@ fn nav_draft_bytes(d: &model::NavDraft) -> usize {
         .saturating_add(d.uid.len())
         .saturating_add(d.id.len())
         .saturating_add(d.project_id.as_deref().map_or(0, str::len))
-        .saturating_add(d.preview.len())
 }
 
 #[cfg(feature = "perf-monitor")]
