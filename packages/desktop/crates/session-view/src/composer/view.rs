@@ -7,7 +7,7 @@ use rune_theme_opencode::icons as ic;
 
 use super::{
     COMPOSER_MAX_H, ComposerHost, RADIUS, SHELL_PROMPT, attachments, composer_fill, field_menu,
-    ready, record_send_click, stop_from_click, stop_glyph_swap, submit_button,
+    ready, record_send_click, stop_from_click, stop_glyph_swap, stopping, submit_button,
     submit_ink,
 };
 use crate::palette::{Elevate as _, Pal};
@@ -424,10 +424,10 @@ pub fn request_dock<S: ComposerHost>(s: &S, p: &Pal) -> Option<El> {
 }
 
 fn prompt_multiline(edit: &TextEdit, scope: &str, min_editor_h: f32) -> bool {
-    if edit.text.is_empty() { return false; }
     if edit.text.contains('\n') { return true; }
     let field = if scope.is_empty() { Cow::Borrowed("prompt") } else { Cow::Owned(format!("{scope}-prompt")) };
-    rune::memo::layout_with(&field, move |r| r[3] > min_editor_h + 0.5).unwrap_or(false)
+    let tall = rune::memo::layout_with(&field, move |r| r[3] > min_editor_h + 0.5).unwrap_or(false);
+    !edit.text.is_empty() && tall
 }
 
 struct PromptPadPrep<'a> {
@@ -584,6 +584,7 @@ fn finish_prompt_pad<S: ComposerHost>(s: &S, p: &Pal, prep: PromptPadPrep<'_>) -
     .on_pill_secondary(S::composer_on_pill_secondary)
     .field_menu(field_menu::build::<S>, field_menu::pick::<S>)
     .on_input_change(S::composer_on_change)
+    .on_input_selection(S::composer_on_selection)
     .on_input_key(S::composer_on_key)
     .on_input_paste(attachments::paste::<S>)
     .on_submit(|s: &mut S, tx: &mut rune::Tx| {
@@ -599,40 +600,90 @@ fn build_prompt_pad<S: ComposerHost>(s: &S, p: &Pal, scope: &str) -> El {
     finish_prompt_pad(s, p, prep)
 }
 
+fn build_submit_button<S: ComposerHost>(s: &S, p: &Pal, scope: &str, shell: bool) -> El {
+    let ready = ready(s);
+    let stop = stopping(s);
+    // Send finishes a dictation and sends its words, so it stays live while one runs.
+    let live = ready || stop || s.composer_dictating();
+    let b = submit_button_face(p, stop, shell, live);
+    if live {
+        let surface = super::submit_id(s, scope);
+        b.on_press(move |s: &mut S, tx: &mut rune::Tx| {
+            if stop {
+                stop_from_click(s, surface, tx);
+            } else {
+                if s.composer_shift_held() {
+                    s.composer_send_in_place(tx);
+                } else {
+                    s.composer_send(tx);
+                }
+                record_send_click(s, surface, tx);
+            }
+        })
+    } else {
+        b
+    }
+}
+
 /// Renders the shared composer (`key("composer")`).
 pub fn composer<S: ComposerHost>(s: &S, p: &Pal) -> El {
     composer_in(s, p, "")
 }
 
-/// Renders the shared composer (`key("composer")`) with only the inner prompt pad mounted inside
-/// `region`, keeping `.matched()` launch-flight wrappers, attachment chips, toolbar controls, and
-/// scroll-bar chrome outside the [`rune::RetainedRegion`] boundary.
+/// Renders the shared composer (`key("composer")`) with the inner prompt pad mounted inside
+/// `region` and (when `submit_region` is `Some`) the fixed-size submit button mounted inside
+/// `submit-host`, keeping `.matched()` launch-flight wrappers, attachment chips, toolbar
+/// controls, and scroll-bar chrome outside the [`rune::RetainedRegion`] boundaries.
 pub fn composer_with_region<S: ComposerHost, P: std::ops::Deref<Target = Pal>>(
     s: &S,
     p: &Pal,
     region: &rune::RetainedRegion,
+    submit_region: Option<&rune::RetainedRegion>,
+    multiline_fade: Option<&std::cell::Cell<bool>>,
     sync_pal: impl Fn(&S, &mut rune::Cx<S>) -> P + 'static,
+    on_submit: impl Fn(&S) + 'static,
 ) -> El {
-    composer_build(s, p, "", None, move |_, _, _| {
-        col()
-            .key("editor-pad-host")
-            .transition(Transition::none())
-            .w_full()
-            .retained(region, move |s: &S, cx: &mut rune::Cx<S>| {
-                let p = sync_pal(s, cx);
-                let prep = prep_prompt_pad(s, &p, "");
-                if prep.edit.is_secure() || !prep.edit.blocks().is_empty() {
-                    return finish_prompt_pad(s, &p, prep);
-                }
-                let ver = prompt_pad_version(s, &p, &prep);
-                rune::region_with("editor-pad-inner", ver, || finish_prompt_pad(s, &p, prep))
-            })
-    })
+    let sync_pal = std::rc::Rc::new(sync_pal);
+    let sync_submit = std::rc::Rc::clone(&sync_pal);
+    composer_build(
+        s,
+        p,
+        "",
+        None,
+        multiline_fade,
+        move |_, _, _| {
+            col()
+                .key("editor-pad-host")
+                .transition(Transition::none())
+                .w_full()
+                .retained(region, move |s: &S, cx: &mut rune::Cx<S>| {
+                    let p = sync_pal(s, cx);
+                    let prep = prep_prompt_pad(s, &p, "");
+                    if prep.edit.is_secure() || !prep.edit.blocks().is_empty() {
+                        return finish_prompt_pad(s, &p, prep);
+                    }
+                    let ver = prompt_pad_version(s, &p, &prep);
+                    rune::region_with("editor-pad-inner", ver, || finish_prompt_pad(s, &p, prep))
+                })
+        },
+        move |s, p, scope, shell| match submit_region {
+            Some(sr) => el()
+                .key("submit-host")
+                .transition(Transition::none())
+                .size(28.0, 28.0)
+                .retained(sr, move |s: &S, cx: &mut rune::Cx<S>| {
+                    let p = sync_submit(s, cx);
+                    on_submit(s);
+                    build_submit_button(s, &p, "", s.composer_shell_mode())
+                }),
+            None => build_submit_button(s, p, scope, shell),
+        },
+    )
 }
 
 /// Renders the shared composer, keyed `{scope}-composer` when `scope` isn't empty.
 pub fn composer_in<S: ComposerHost>(s: &S, p: &Pal, scope: &str) -> El {
-    composer_build(s, p, scope, None, build_prompt_pad)
+    composer_build(s, p, scope, None, None, build_prompt_pad, build_submit_button)
 }
 
 fn composer_build<S: ComposerHost>(
@@ -640,7 +691,9 @@ fn composer_build<S: ComposerHost>(
     p: &Pal,
     scope: &str,
     preview: Option<preview::ComposerPreview<'_>>,
+    multiline_fade: Option<&std::cell::Cell<bool>>,
     make_pad: impl FnOnce(&S, &Pal, &str) -> El,
+    make_submit: impl FnOnce(&S, &Pal, &str, bool) -> El,
 ) -> El {
     let interactive = preview.is_none();
     let docked = scope.is_empty() && interactive && s.composer_docked_actions();
@@ -651,35 +704,6 @@ fn composer_build<S: ComposerHost>(
         crate::style::bubble_font(p.dark)
     };
     let min_editor_h = editor_min_h(prompt_font);
-
-    let ready = preview.as_ref().map_or_else(|| ready(s), |v| v.ready);
-    let busy = preview.as_ref().map_or_else(|| s.composer_busy(), |v| v.busy);
-    let dictating = interactive && s.composer_dictating();
-    let stop = busy && !ready && !dictating;
-    // Send finishes a dictation and sends its words, so it stays live while one runs.
-    let submit = (!docked).then(|| {
-        let live = ready || stop || dictating;
-        let b = submit_button_face(p, stop, shell, live);
-        if !interactive {
-            b.key(format!("{scope}-submit"))
-        } else if live {
-            let surface = super::submit_id(s, scope);
-            b.on_press(move |s: &mut S, tx: &mut rune::Tx| {
-                if stop {
-                    stop_from_click(s, surface, tx);
-                } else {
-                    if s.composer_shift_held() {
-                        s.composer_send_in_place(tx);
-                    } else {
-                        s.composer_send(tx);
-                    }
-                    record_send_click(s, surface, tx);
-                }
-            })
-        } else {
-            b
-        }
-    });
     let face = interactive.then(|| s.composer_face(p)).flatten();
     let flight = (interactive && scope.is_empty() && opencode_i18n::direction() != opencode_i18n::Direction::Rtl)
         .then(|| s.composer_flight_key())
@@ -703,11 +727,15 @@ fn composer_build<S: ComposerHost>(
     .on_hover_change(|s: &mut S, inside, _: &mut rune::Tx| {
         s.composer_set_hovered(inside);
     });
-    let edit = preview.as_ref().map_or_else(|| s.composer_edit(), |v| v.edit);
-    let fade = held.is_some() || prompt_multiline(edit, scope, min_editor_h);
     match face {
         Some(face) => box_el.children(face),
         None => {
+            let edit = preview.as_ref().map_or_else(|| s.composer_edit(), |v| v.edit);
+            let multiline = prompt_multiline(edit, scope, min_editor_h);
+            if let Some(cell) = multiline_fade {
+                cell.set(multiline);
+            }
+            let fade = held.is_some() || multiline;
             let viewport = prompt_viewport_face(fade, held.is_some());
             let (key, viewport, pad) = match &preview {
                 Some(v) => (format!("{scope}-editor-scroll"), viewport, preview::pad(p, v, prompt_font, fade)),
@@ -725,17 +753,20 @@ fn composer_build<S: ComposerHost>(
                 min_editor_h,
                 scrolled,
             );
-            let (items, trailing_items, chips) = if let Some(v) = preview {
+            let (items, trailing_items, chips, submit) = if let Some(v) = preview {
+                let stop = v.busy && !v.ready;
+                let submit = submit_button_face(p, stop, shell, v.ready || stop).key(format!("{scope}-submit"));
                 let chips = if shell { None } else { attachments::preview_chips(s, p, v.files, v.paths, v.cards) };
-                (v.items, v.trailing, chips)
+                (v.items, v.trailing, chips, Some(submit))
             } else {
                 // `trailing` hands its resolved model/agent meta to `items` through a one-shot
                 // thread-local, so it must run first within this build.
                 let (items, trailing) = if docked && shell { (Vec::new(), Vec::new()) } else {
                     let trailing = s.composer_toolbar_trailing(p, scope);
-                    (s.composer_toolbar_items(p, scope, busy && ready), trailing)
+                    (s.composer_toolbar_items(p, scope, s.composer_busy() && ready(s)), trailing)
                 };
-                (items, trailing, (!shell).then(|| attachments::chips(s, p)).flatten())
+                let submit = (!docked).then(|| make_submit(s, p, scope, shell));
+                (items, trailing, (!shell).then(|| attachments::chips(s, p)).flatten(), submit)
             };
             let toolbar = (!docked || !shell).then(|| toolbar_frame(face_tr, flight.as_deref(), items, trailing_items, submit));
             let secret = (interactive && !shell).then(|| s.composer_secret_editor(p)).flatten();

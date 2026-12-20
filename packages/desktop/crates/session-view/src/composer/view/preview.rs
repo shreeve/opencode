@@ -20,7 +20,7 @@ pub struct ComposerPreview<'a> {
 }
 
 pub fn preview<S: ComposerHost>(s: &S, p: &Pal, spec: ComposerPreview<'_>) -> El {
-    composer_build(s, p, spec.scope, Some(spec), build_prompt_pad)
+    composer_build(s, p, spec.scope, Some(spec), None, build_prompt_pad, build_submit_button)
 }
 
 pub(super) fn pad(p: &Pal, spec: &ComposerPreview<'_>, prompt_font: TextStyle, fade: bool) -> El {
