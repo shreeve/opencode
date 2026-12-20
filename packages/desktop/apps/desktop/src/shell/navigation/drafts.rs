@@ -170,11 +170,10 @@ fn draft_text_borrowed<'a>(s: &'a App, r: &'a crate::restore::Restore, id: &str)
     }
 }
 
-/// Untracked preview text for `id`: the live composer (or active queue-edit stash) whenever the
-/// composer holds `id` (including frame-0 unhydrated `Route::Draft`), else the parked draft's
-/// first non-empty line. Shared with `drafts_restore_stamp` and the rows.
-pub(crate) fn draft_text_untracked<'a>(s: &'a App, id: &str) -> Option<&'a str> {
-    draft_text_borrowed(s, s.kernel.slots.untracked(&crate::restore::RESTORE), id)
+/// Sidebar title from the live composer, queue-edit stash, or parked draft.
+pub(crate) fn title_untracked(s: &App, id: &str) -> String {
+    let restore = s.kernel.slots.untracked(&crate::restore::RESTORE);
+    crate::tabs::draft_title(draft_text_borrowed(s, restore, id))
 }
 
 /// Untracked `RESTORE` and live-draft stamp, LRU-memoized on version counters and the cached
