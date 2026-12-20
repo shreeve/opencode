@@ -213,7 +213,13 @@ fn prompt_field_face(p: &Pal, spec: PromptFieldSpec<'_>) -> El {
         .pr(12.0 - SCROLLBAR)
         .pt(16.0)
         .pb(8.0)
-        .color(p.text)
+        .color(if spec.shell {
+            p.text
+        } else if opencode_ui::readability::body() == opencode_ui::readability::Body::LightInactive {
+            p.inactive_body
+        } else {
+            p.body
+        })
         // Break inside overlong tokens (`overflow-wrap: anywhere`, matching `dock/question/shared.rs`)
         // so unbroken words don't clip past the vertical-only scroller and hide the caret.
         .wrap_anywhere()
@@ -548,7 +554,7 @@ fn prompt_pad_version<S: ComposerHost>(s: &S, p: &Pal, prep: &PromptPadPrep<'_>)
         (&f.mime, &f.name, &f.path).hash(&mut h);
     }
     (
-        (p.theme, p.generation, p.dark, p.forced, p.readable, opencode_ui::readability::stamp()),
+        (p.theme, p.generation, p.dark, p.forced, p.readable, opencode_ui::readability::stamp(), opencode_ui::readability::body()),
         (opencode_ui::style::touch_controls(), opencode_ui::keymap::overrides::version(), opencode_i18n::locale().id()),
         (prep.shell, prep.fade, prep.empty, prep.assistive, prep.spellcheck, prep.smart_period, prep.text_replacement),
         (prep.ghost, &prep.placeholder.0, prep.active_popup, prep.active_option.as_deref()),

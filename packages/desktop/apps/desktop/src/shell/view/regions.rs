@@ -15,7 +15,7 @@ pub(super) fn sidebar_region(s: &App, p: &Pal) -> El {
         Some("view.sidebar"),
         || {
             let inputs = sidebar::region_inputs(s, p);
-            rune::region_with("sidebar", inputs, || sidebar(s, p))
+            rune::region_with("sidebar", inputs, || sidebar(s, &Pal { bg_deep: p.sidebar, ..*p }))
         },
     )
 }

@@ -14,22 +14,22 @@ pub struct Pal {
     pub dark: bool,
     /// The theme painted, as an index into `themes::all` (0 is OpenCode's default).
     pub theme: usize,
-    /// The system's contrast theme paints the window (`themes::contrast`): where official's look
-    /// shows a highlight only as a faint wash, the app adds an edge in the text colour so it
-    /// stands out at least 3:1.
+    /// System or theme contrast: give faint highlights a text-coloured edge for 3:1 contrast.
     pub forced: bool,
     /// High-readability timeline calibration active for this palette.
     pub readable: bool,
-    /// `themes::generation` when it was built: a plugin theme reloaded under the same index
-    /// builds a new palette, and what memoizes on the theme keys on both.
+    /// Cache by both index and `themes::generation` so a plugin can reload in place.
     pub generation: u64,
     pub bg_base: Color,
     pub bg_deep: Color,
+    pub sidebar: Color,
     pub layer1: Color,
     pub layer2: Color,
     pub layer3: Color,
     pub contrast: Color,
     pub text: Color,
+    pub body: Color,
+    pub inactive_body: Color,
     pub muted: Color,
     pub faint: Color,
     pub accent: Color,
@@ -127,9 +127,7 @@ pub struct Pal {
 }
 
 impl Pal {
-    /// `box-shadow: 0 0 0 0.5px c`, the hairline of Desktop's elevations: just outside the box,
-    /// at its fractional width, as Chromium draws a box-shadow. A `border` snaps to whole device
-    /// pixels instead, as a CSS border does.
+    /// An outer 0.5px hairline shadow keeps its fractional width where a border would snap.
     pub fn ring_out(c: Color) -> Shadow {
         Shadow { spread: 0.5, color: c, ..Shadow::default() }
     }
@@ -464,6 +462,7 @@ fn build(theme: usize, generation: u64, dark: bool, raised: bool, readable: bool
     let c = |n: &str| resolve_color(&t, &fallback, dark, n);
     let avatar = |n: &str| (c(&format!("avatar-bg-{n}")), c(&format!("avatar-border-{n}")));
     let text = c("text-text-base");
+    let light = crate::readability::default_light(theme, dark, raised);
     let layer2 = c("background-bg-layer-02");
     let bg_accent = c("background-bg-accent");
     let themed = theme > 0 && !fell_back;
@@ -496,8 +495,6 @@ fn build(theme: usize, generation: u64, dark: bool, raised: bool, readable: bool
     };
     Pal {
         dark, theme, readable, generation, on_fill: Color::WHITE,
-        // The contrast theme's highlights (edges where official has only a wash), also over any
-        // theme when the system asks for more contrast.
         forced: raised || is_contrast(theme),
         dim: if themed { c("overlay-simple-overlay-scrim") } else { Color::BLACK.alpha(if dark { 0.5 } else { 0.25 }) },
         switch_thumb: if dark { hex_or("#d9d9d9", Color::WHITE) } else { Color::WHITE },
@@ -529,6 +526,9 @@ fn build(theme: usize, generation: u64, dark: bool, raised: bool, readable: bool
         v1_icon_strong: if themed { text } else { hex(if dark { "#ededed" } else { "#171717" }) },
         v1_icon_weak: oc2("icon-icon-faint", "#343434", "#dbdbdb"),
         bg_base: c("background-bg-base"), bg_deep: c("background-bg-deep"),
+        sidebar: if light { c("background-bg-sidebar") } else { c("background-bg-deep") },
+        body: if light { c("text-text-body") } else { text },
+        inactive_body: if light { c("text-text-body-inactive") } else { text },
         layer1: c("background-bg-layer-01"), layer2, layer3: c("background-bg-layer-03"),
         contrast: c("background-bg-contrast"), text, muted: c("text-text-muted"),
         faint: c("text-text-faint"), accent: c("text-text-accent"),
