@@ -8,7 +8,7 @@ mod section;
 use std::rc::Rc;
 use std::time::Duration;
 
-use opencode_feature_settings::new_navigation::RowAction;
+use opencode_feature_settings::new_navigation::{RowAction, SidebarSort};
 use opencode_i18n::t;
 use opencode_ui::focus::FocusExt;
 use opencode_ui::palette::Pal;
@@ -257,6 +257,13 @@ fn handle_panes_key(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
     true
 }
 
+fn list_label(sort: SidebarSort) -> &'static str {
+    match sort {
+        SidebarSort::Alphabetic => sort.label(),
+        _ => t!("navigation.section.recent"),
+    }
+}
+
 /// Full Sessions-mode sidebar body: action buttons, Customize bar, virtualized scrollable sections,
 /// and optional Running-at-bottom shelf.
 pub fn view(s: &App, p: &Pal) -> El {
@@ -457,7 +464,7 @@ pub fn view(s: &App, p: &Pal) -> El {
     let panes = col()
         .key("nav-sessions-panes")
         .role("list")
-        .label_static(t!("navigation.section.recent"))
+        .label_static(list_label(settings.sidebar_sort))
         .focus_group()
         .landmark_entry()
         .w_full()
