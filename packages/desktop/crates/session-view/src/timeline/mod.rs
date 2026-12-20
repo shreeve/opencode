@@ -344,7 +344,7 @@ pub fn timeline<S: TimelineHost>(
     } else {
         0.0
     };
-    timeline_inner(s, p, id, t, lane, top, header)
+    timeline_inner(s, p, id, t, View::Interactive { lane, top }, header)
 }
 
 /// The timeline with an explicit top header clearance `top` (`HEADER_H` when a stationary
@@ -357,7 +357,18 @@ pub fn timeline_with_top<S: TimelineHost>(
     lane: f32,
     top: f32,
 ) -> El {
-    timeline_inner(s, p, id, t, lane, top, None)
+    timeline_inner(s, p, id, t, View::Interactive { lane, top }, None)
+}
+
+/// Keep the normal virtual rows and per-session scrollport, but leave activation
+/// to the host. Message actions and keybindings require the focused editor.
+pub fn preview<S: TimelineHost>(s: &S, p: &Pal, id: &str, t: Option<&Transcript>, lane: f32, top: f32) -> El {
+    timeline_inner(s, p, id, t, View::Preview { lane, top }, None)
+}
+
+enum View {
+    Interactive { lane: f32, top: f32 },
+    Preview { lane: f32, top: f32 },
 }
 
 fn timeline_inner<S: TimelineHost>(
@@ -365,10 +376,12 @@ fn timeline_inner<S: TimelineHost>(
     p: &Pal,
     id: &str,
     t: Option<&Transcript>,
-    lane: f32,
-    top: f32,
+    view: View,
     header: Option<El>,
 ) -> El {
+    let (lane, top) = match view {
+        View::Interactive { lane, top } | View::Preview { lane, top } => (lane, top),
+    };
     // A place coming back (`crate::returning`) lands in the commit whose transcript has its row,
     // the one that first draws the rows: until then the timeline keeps its loading look rather
     // than draw its end and then move to the place.
@@ -636,8 +649,11 @@ fn timeline_inner<S: TimelineHost>(
             stack = stack.child(chrome::loading_error_row(p, why, retry_btn));
         }
     }
+    let stack = if matches!(view, View::Preview { .. }) { stack.inert() } else { stack };
+    let viewport = chrome::timeline_viewport_shell(&marks, scroll_key, top, header, sticky_fade, more_above, stack);
+    if matches!(view, View::Preview { .. }) { return viewport; }
     let near_id = session_id;
-    chrome::timeline_viewport_shell(&marks, scroll_key, top, header, sticky_fade, more_above, stack)
+    viewport
         .on_key(S::on_timeline_key)
         .on_near_top_if(pose::NEAR_TOP_PT, move |s: &mut S, near| {
             s.on_timeline_near_top(&near_id, near)

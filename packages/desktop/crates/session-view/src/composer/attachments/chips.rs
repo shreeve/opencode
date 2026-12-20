@@ -5,6 +5,7 @@ use rune::{El, Live, ScrollPos, SurfaceFit, Transition, Tx, col, el, icon, row, 
 use rune_theme_opencode::icons as ic;
 
 use super::super::ComposerHost;
+use opencode_kit::{client::PathAttachment, model::Attachment};
 use crate::focus::FocusExt;
 use crate::images::{Fetched, Strip, identity, opens};
 use crate::palette::Pal;
@@ -16,20 +17,26 @@ const THUMB: (f32, f32) = (78.0, 52.0);
 /// Renders the composer's attachment chips: quote cards, image thumbnails, `160px` file
 /// cards, and in-progress uploads, each with a round hover remove button.
 pub fn chips<S: ComposerHost>(s: &S, p: &Pal) -> Option<El> {
-    let quotes = s.composer_quote_chips(p);
-    let secrets = s.composer_secret_chips(p);
-    let files = s.composer_attachments();
-    let paths = s.composer_path_attachments();
-    let uploading = s.composer_uploading();
+    strip(s, p, s.composer_attachments(), s.composer_path_attachments(), s.composer_quote_chips(p), true)
+}
+
+pub(crate) fn preview_chips<S: ComposerHost>(s: &S, p: &Pal, files: &[Attachment], paths: &[PathAttachment], cards: Vec<El>) -> Option<El> {
+    strip(s, p, files, paths, cards, false)
+}
+
+fn strip<S: ComposerHost>(s: &S, p: &Pal, files: &[Attachment], paths: &[PathAttachment], quotes: Vec<El>, live: bool) -> Option<El> {
+    let secrets = if live { s.composer_secret_chips(p) } else { Vec::new() };
+    let uploading = if live { s.composer_uploading() } else { Vec::new() };
     if quotes.is_empty() && secrets.is_empty() && files.is_empty() && paths.is_empty() && uploading.is_empty() {
+        if !live { return None; }
         FADE_LEFT.with(|o| o.set(0.0));
         FADE_RIGHT.with(|o| o.set(0.0));
         return None;
     }
-    let active_att = s.composer_active_attachment();
-    let alt_held = s.composer_alt_held();
+    let active_att = live.then(|| s.composer_active_attachment()).flatten();
+    let alt_held = live && s.composer_alt_held();
     let att_epoch = s.working_state().fades.attachment_epoch();
-    let queue_card = |card: El, file: &str| match s.composer_queue_card_key(file) {
+    let queue_card = |card: El, file: &str| match live.then(|| s.composer_queue_card_key(file)).flatten() {
         Some(key) => card.matched(key),
         None => card,
     };
@@ -98,6 +105,11 @@ pub fn chips<S: ComposerHost>(s: &S, p: &Pal) -> Option<El> {
         r = r.child(with_prefixed_key("uploading-", &id, |k| el().key(k)).hover_group_focus().hover_motion(crate::style::INSTANT, crate::style::INSTANT).child(upload_card(p, &name, percent)).child(cancel));
     }
     r = r.children(secrets);
+    if !live {
+        // Never publish another strip's scroll position to the live editor's fades.
+        return Some(el().w_full().clip_corners([10.0, 10.0, 0.0, 0.0])
+            .child(el().w_full().scroll_x().child(r.instant_entrances())));
+    }
     // One row that scrolls sideways with no bar (`editor.tsx:758-910`), and a 24 pt bg-base
     // fade on each side that shows while chips hide under it (`attachments.css`).
     let fade = |key: &str, side: &'static std::thread::LocalKey<Live<f32>>, angle: f32| {

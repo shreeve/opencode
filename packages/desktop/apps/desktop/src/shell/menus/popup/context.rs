@@ -230,7 +230,7 @@ pub fn open(s: &mut App, at: MenuAt, press: PointerPress, tx: &mut Tx) {
 
 /// [`open`] at `anchor`, drawn on every platform when `drawn` (the storybook's still).
 pub fn show(s: &mut App, at: MenuAt, anchor: PopupAnchor, drawn: bool, tx: &mut Tx) {
-    let Some(menu) = menu(s, &at) else { return };
+    let Some(menu) = crate::view::splits::menu(s, menu(s, &at)) else { return };
     let selected = at.message.as_deref().and_then(|m| crate::quote::selected_in(s, m));
     let tagged = menu.tag_str().is_some_and(|t| t.starts_with("session.message\0"));
     let use_drawn = drawn || (tagged && crate::plugin_host::has_slot(s, opencode_plugin_spec::SlotName::SessionMessageMenu));
@@ -241,6 +241,7 @@ pub fn show(s: &mut App, at: MenuAt, anchor: PopupAnchor, drawn: bool, tx: &mut 
     let pick: Pick = Box::new(move |s: &mut App, picked: Option<&str>, tx: &mut Tx| {
         clear_message_menu_snapshot(s);
         let Some(id) = picked else { return };
+        if crate::view::splits::pick(s, id, tx) { return; }
         match id {
             COPY_SELECTION => {
                 if let Some(text) = &selected {
