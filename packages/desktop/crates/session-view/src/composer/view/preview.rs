@@ -36,7 +36,7 @@ pub fn preview<S: ComposerHost>(s: &S, p: &Pal, spec: ComposerPreview<'_>) -> El
     let submit = submit_button_face(p, stop, shell, spec.ready || stop).key(format!("{scope}-submit"));
     let toolbar = toolbar_frame(Transition::none(), None, spec.items, spec.trailing, Some(submit));
     let chips = if shell { None } else { attachments::preview_chips(s, p, spec.files, spec.paths, spec.cards) };
-    finish_composer_box(card, None, chips, None, editor, Some(toolbar)).inert()
+    finish_composer_box(card, chips, None, editor, Some(toolbar)).inert()
 }
 
 fn pad(p: &Pal, spec: &ComposerPreview<'_>, prompt_font: TextStyle, fade: bool) -> El {
