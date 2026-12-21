@@ -17,11 +17,11 @@ use crate::App;
 use crate::view::sidebar::project_head::{self, Place};
 use crate::view::sidebar::section_head;
 
-fn section_title(heading: &SectionHeading) -> String {
+fn section_title(heading: &SectionHeading, list_label: &str) -> String {
     match heading {
         SectionHeading::Status(StatusBucket::NeedsYou) => t!("navigation.status.unread").to_owned(),
         SectionHeading::Status(StatusBucket::Running) => t!("navigation.section.running").to_owned(),
-        SectionHeading::Status(StatusBucket::Idle) => t!("navigation.section.recent").to_owned(),
+        SectionHeading::Status(StatusBucket::Idle) => list_label.to_owned(),
         SectionHeading::Date(date) => date_title(*date).to_owned(),
         SectionHeading::Project { name, .. } if name.is_empty() => t!("navigation.section.noProject").to_owned(),
         SectionHeading::Project { name, .. } | SectionHeading::Server { name } | SectionHeading::User { name, .. } => name.clone(),
@@ -46,6 +46,7 @@ pub(super) fn render_section_header(s: &App, p: &Pal, sec: &Section, options: bo
     let Some(heading) = &sec.heading else {
         return with_prefixed_key("nav-sec-hdr-", &sec.id, |key| el().key(key).w_full());
     };
+    let list_label = super::list_label(s.settings.new_navigation.sidebar_sort);
     let (active_proj, parked_proj): (Option<&Project>, Option<(&ServerKey, &str)>) = match heading {
         SectionHeading::Project { server, project_id: Some(pid), .. } => {
             let active_srv = crate::servers::runtime::active(s);
@@ -100,7 +101,7 @@ pub(super) fn render_section_header(s: &App, p: &Pal, sec: &Section, options: bo
             hash_proj(&mut h, active_proj);
         }
         match heading {
-            SectionHeading::Status(b) => (1u8, *b as u8).hash(&mut h),
+            SectionHeading::Status(b) => (1u8, *b as u8, list_label).hash(&mut h),
             SectionHeading::Project { server, project_id, name, shelf } => (
                 2u8,
                 server.as_ref().map(ServerKey::as_str),
@@ -126,7 +127,7 @@ pub(super) fn render_section_header(s: &App, p: &Pal, sec: &Section, options: bo
         h.finish()
     };
     with_prefixed_key("nav-sec-hdr-", &sec.id, |hdr_key| rune::memo(hdr_key, hdr_ver, || {
-        let title = section_title(heading);
+        let title = section_title(heading, list_label);
         let parked = parked_proj.and_then(|(srv, pid)| s.checkout.parked_project(srv, pid));
         let proj = parked.as_ref().or(active_proj);
         let place = match (heading, proj, menu_server) {

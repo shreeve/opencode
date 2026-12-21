@@ -291,13 +291,17 @@ pub fn tab_title(title: &str) -> String {
 /// Borrowed counterpart to [`tab_title`], returning `Cow::Borrowed` unless embedded non-space
 /// whitespace must be collapsed.
 pub(crate) fn tab_title_cow(title: &str) -> Cow<'_, str> {
+    named_tab_title(title).unwrap_or_else(|| Cow::Borrowed(opencode_i18n::t!("session.tab.session")))
+}
+
+/// A newly created session has no sortable title until its timestamp placeholder is replaced.
+pub(crate) fn named_tab_title(title: &str) -> Option<Cow<'_, str>> {
     let trimmed = title.trim();
     let fallback = ["New session - ", "Child session - "].iter().any(|p| trimmed.strip_prefix(p).is_some_and(is_iso_stamp));
-    let fallback_title = opencode_i18n::t!("session.tab.session");
     if trimmed.is_empty() || fallback {
-        Cow::Borrowed(fallback_title)
+        None
     } else {
-        opencode_ui::style::single_line_title(trimmed, fallback_title)
+        Some(opencode_ui::style::single_line_title(trimmed, opencode_i18n::t!("session.tab.session")))
     }
 }
 
