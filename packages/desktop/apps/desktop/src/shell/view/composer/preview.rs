@@ -23,7 +23,7 @@ pub(in crate::shell::view) fn parked_composer(s: &App, p: &Pal, id: &str, sessio
         let mut files = Vec::new();
         let mut cards = Vec::new();
         if let Some(parts) = parts {
-            cards.extend(parts.quotes.iter().map(|q| crate::quote_cards::card(p, q, q.file().is_none() && q.note().is_none(), false, false)));
+            cards.extend(parts.quotes.iter().map(|q| session_view::user_parts::comment_card(p, q, q.file().is_none() && q.note().is_none(), false, false)));
             cards.extend(parts.context.iter().map(|c| crate::add_selection::chip(p, c)));
             for file in &parts.files {
                 match file {
