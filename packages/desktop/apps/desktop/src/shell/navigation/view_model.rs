@@ -9,7 +9,7 @@ use std::cmp::Ordering;
 use std::rc::Rc;
 
 use opencode_feature_settings::new_navigation::{GroupBy, NavigationSettings, SidebarSort};
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::{FxHashMap, FxHashSet, FxHasher};
 
 use super::nav_key_in;
 pub use super::model::*;
@@ -288,11 +288,20 @@ pub fn project(input: &ViewInput, settings: &NavigationSettings, prev: Option<&L
         }
     }
 
-    let pinned_roots: Vec<usize> = input
-        .pins
-        .iter()
-        .filter_map(|k| by_key.get(k.as_str()).copied().filter(|&idx| zones[idx] == Some(Zone::Pinned)))
-        .collect();
+    let mut pinned_roots: Vec<usize> = Vec::new();
+    let mut hidden_pins = Vec::new();
+    for k in &input.pins {
+        if let Some(&idx) = by_key.get(k.as_str()) {
+            match zones[idx] {
+                Some(Zone::Pinned) => pinned_roots.push(idx),
+                Some(Zone::Hidden) => {
+                    let s = &input.sessions[idx];
+                    hidden_pins.push((s.server.clone(), s.id.clone()));
+                }
+                _ => {}
+            }
+        }
+    }
     let pinned_entries = flatten.flatten_roots(pinned_roots);
     let hidden_entries = build_entries(hidden_list, &cmp_recent);
 
@@ -519,7 +528,7 @@ pub fn project(input: &ViewInput, settings: &NavigationSettings, prev: Option<&L
         let shelf = if shelf_idx.is_some() { build_lines(&sections, true) } else { (Rc::clone(&inline.0), inline.1) };
         (inline, shelf)
     };
-    ListView { sections, order: Rc::from(order), empty, lines_inline, lines_shelf, shelf_idx }
+    ListView { sections, order: Rc::from(order), empty, lines_inline, lines_shelf, shelf_idx, hidden_pins: Rc::from(hidden_pins) }
 }
 
 /// Carries each session row's `epoch` over from `prev` and bumps it on the rows that jumped
@@ -530,37 +539,42 @@ pub fn project(input: &ViewInput, settings: &NavigationSettings, prev: Option<&L
 fn carry_epochs(prev: &ListView, sections: &mut [Rc<Section>], dropped: bool) {
     for sec in sections.iter_mut() {
         let Some(was) = prev.sections.iter().find(|p| p.id == sec.id) else { continue };
+        // UIDs are unique per section, so an unchanged sequence has no jumps.
+        if was.rows.len() == sec.rows.len() && was.rows.iter().zip(&sec.rows).all(|(a, b)| a.uid() == b.uid()) {
+            if was.rows.iter().any(|r| matches!(r, Row::Session(sr) if sr.epoch != 0)) && let Some(sec) = Rc::get_mut(sec) {
+                for (old, row) in was.rows.iter().zip(&mut sec.rows) {
+                    let Row::Session(sr) = row else { continue };
+                    let epoch = match old { Row::Session(o) => o.epoch, Row::Draft(_) => 0 };
+                    if sr.epoch != epoch { sr.epoch = epoch; }
+                }
+            }
+            continue;
+        }
         let epochs: FxHashMap<&str, u32> =
             was.rows.iter().filter_map(|r| match r { Row::Session(sr) if sr.epoch != 0 => Some((sr.uid(), sr.epoch)), _ => None }).collect();
-        let jumped: FxHashSet<String> = if dropped && sec.kind == SectionKind::Pinned {
+        let jumped: FxHashSet<&str> = if dropped && sec.kind == SectionKind::Pinned {
             FxHashSet::default()
         } else {
             let before: Vec<&str> = was.rows.iter().map(Row::uid).collect();
             let after: Vec<&str> = sec.rows.iter().map(Row::uid).collect();
-            crate::view::sidebar::row_motion::jumped(&before, &after).into_iter().map(str::to_owned).collect()
+            crate::view::sidebar::row_motion::jumped(&before, &after).into_iter().collect()
         };
-        if epochs.is_empty() && jumped.is_empty() {
-            continue;
-        }
+        if epochs.is_empty() && jumped.is_empty() { continue; }
         let Some(sec) = Rc::get_mut(sec) else { continue };
         for row in &mut sec.rows {
-            if let Row::Session(sr) = row {
-                let epoch = epochs.get(sr.uid()).copied().unwrap_or(0);
-                sr.epoch = if jumped.contains(sr.uid()) { epoch.wrapping_add(1).max(1) } else { epoch };
-            }
+            let Row::Session(sr) = row else { continue };
+            let epoch = epochs.get(sr.uid()).copied().unwrap_or(0);
+            sr.epoch = if jumped.contains(sr.uid()) { epoch.wrapping_add(1).max(1) } else { epoch };
         }
     }
 }
 
 fn build_lines(sections: &[Rc<Section>], skip_working: bool) -> (Rc<[NavLine]>, u64) {
-    let mut lines = Vec::new();
+    let cap: usize = sections.iter().filter(|s| !(skip_working && s.kind == SectionKind::Working)).map(|s| usize::from(s.heading.is_some()) + s.rows.len()).sum();
+    let mut lines = Vec::with_capacity(cap);
     for (sec_idx, sec) in sections.iter().enumerate() {
-        if skip_working && sec.kind == SectionKind::Working {
-            continue;
-        }
-        if sec.heading.is_some() {
-            lines.push(NavLine::Header { sec: sec_idx as u32 });
-        }
+        if skip_working && sec.kind == SectionKind::Working { continue; }
+        if sec.heading.is_some() { lines.push(NavLine::Header { sec: sec_idx as u32 }); }
         let size = sec.rows.len() as u32;
         lines.extend((0..size).map(|row| NavLine::Row { sec: sec_idx as u32, row, pos: row + 1, size }));
     }
@@ -570,7 +584,7 @@ fn build_lines(sections: &[Rc<Section>], skip_working: bool) -> (Rc<[NavLine]>, 
 
 fn compute_lines_version(sections: &[Rc<Section>], lines: &[NavLine]) -> u64 {
     use std::hash::{Hash, Hasher};
-    let mut h = std::hash::DefaultHasher::new();
+    let mut h = FxHasher::default();
     lines.len().hash(&mut h);
     for &line in lines {
         match line {
@@ -637,6 +651,7 @@ pub(super) fn try_patch_selection(
         lines_inline: (Rc::clone(&prev_list.lines_inline.0), prev_list.lines_inline.1),
         lines_shelf: (Rc::clone(&prev_list.lines_shelf.0), prev_list.lines_shelf.1),
         shelf_idx: prev_list.shelf_idx,
+        hidden_pins: Rc::clone(&prev_list.hidden_pins),
     })
 }
 
@@ -722,6 +737,7 @@ pub(super) fn try_patch_drafts(prev_list: &ListView, next_drafts: &[NavDraft]) -
         lines_inline,
         lines_shelf,
         shelf_idx: prev_list.shelf_idx,
+        hidden_pins: Rc::clone(&prev_list.hidden_pins),
     })
 }
 

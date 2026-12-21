@@ -13,7 +13,7 @@ use crate::model::preview::{
 };
 use crate::model::{
     Assistant, AssistantCold, Compaction, CompactionStatus, Finished, Message, Notice, NoticeKind,
-    OptTimestamp, Outcome, PackedTokens, Part, Parts, ProseText, ReasoningText, Retry, StepError, TextPhase,
+    OptTimestamp, Outcome, PackedTokens, Part, Parts, ProseText, ReasoningText, Retry, ShellFinished, StepError, TextPhase,
     ToolPart, ToolPayload, ToolStatus, intern_agent, intern_tool_name,
 };
 
@@ -75,13 +75,19 @@ pub(super) fn hash_exact_prefix(messages: &[Message]) -> (usize, u64) {
     out.finish_hash()
 }
 
-pub(super) fn decode_messages(bytes: &[u8]) -> Option<Vec<Message>> {
+/// Decodes one cold-chunk payload directly into `out`, returning `None` on version mismatch,
+/// truncated/invalid data, or trailing bytes (callers discard `out` on `None`).
+pub(super) fn decode_messages_into(bytes: &[u8], out: &mut Vec<Message>) -> Option<()> {
     let mut r = R::new(bytes);
     if r.u8()? != COLD_VERSION { return None; }
     let n = usize::from(u16::from_le_bytes([r.u8()?, r.u8()?]));
-    let mut out = Vec::with_capacity(n.min(4096));
+    out.reserve(n.min(4096));
     for _ in 0..n { out.push(read_message(&mut r)?); }
-    r.is_eof().then_some(out)
+    r.is_eof().then_some(())
+}
+
+fn opt_str_slice<'a>(r: &mut R<'a>) -> Option<Option<&'a str>> {
+    if r.b()? { r.str_slice().map(Some) } else { Some(None) }
 }
 
 fn write_message(w: &mut W, m: &Message) {
@@ -188,7 +194,7 @@ pub(in crate::model) fn read_assistant_core(
     } else { None };
     let (created, first_token, streamed, model, agent) = (
         r.i()?, OptTimestamp::from_option(r.oi()?), OptTimestamp::from_option(r.oi()?),
-        read_model(r)?, r.os()?.map(|s| intern_agent(&s)),
+        read_model(r)?, opt_str_slice(r)?.map(intern_agent),
     );
     let changed = (0..r.n()?).map(|_| r.s()).collect::<Option<Vec<_>>>()?;
     let mut cold = AssistantCold { text_phases, error, failure, retry, changed, tokens_overflow: None };
@@ -259,10 +265,9 @@ fn read_part_core(
             let files = read_files(r)?;
             let (in_raw, meta_raw) = (r.str_slice()?, r.str_slice()?);
             let (content_out, meta_out, err, ran) = (
-                r.os()?.map(String::into_boxed_str), r.os()?.map(String::into_boxed_str),
-                r.os()?.map(String::into_boxed_str), r.oi()?,
+                opt_str_slice(r)?, opt_str_slice(r)?, opt_str_slice(r)?, r.oi()?,
             );
-            let payload = ToolPayload::from_preview_settled(&name, in_raw, meta_raw, content_out, meta_out, err, ran, settled);
+            let payload = ToolPayload::from_preview_borrowed(&name, in_raw, meta_raw, content_out, meta_out, err, ran, settled);
             let files = (!files.is_empty()).then(|| files.into_boxed_slice());
             Part::Tool(Box::new(ToolPart { id, name, payload, files, status }))
         }
@@ -297,9 +302,21 @@ pub(in crate::model) fn write_notice_core(w: &mut W, Notice { id, kind }: &Notic
         NoticeKind::Moved { directory, previous: Some(prev) } => { w.push(11); w.s(directory); w.s(prev); }
         NoticeKind::Instructions { sources } => { w.push(3); w.n(sources.len()); for s in sources { w.s(s); } }
         NoticeKind::Restart => w.push(4),
-        NoticeKind::Finished(Finished { agent, subagent, outcome, data, required, shell, child }) => {
-            w.push(5); w.os(agent.as_deref()); w.b(*subagent); w.push(outcome_byte(*outcome));
+        NoticeKind::Finished(Finished { agent, subagent, outcome, data, required, shell, child, shell_result }) => {
+            w.push(if shell_result.is_some() { 14 } else { 5 });
+            w.os(agent.as_deref()); w.b(*subagent); w.push(outcome_byte(*outcome));
             w.os(data.as_deref()); w.b(*required); w.os(shell.as_deref()); w.os(child.as_deref());
+            if let Some(sr) = shell_result {
+                let ShellFinished { body, exit, signal, timeout, killed, truncated } = sr.as_ref();
+                let (body_slice, trunc) = if lossless_cold {
+                    (body.as_deref(), *truncated)
+                } else {
+                    let sliced = body.as_deref().map(|b| &b[..b.floor_char_boundary(b.len().min(INLINE_MAX))]);
+                    (sliced, *truncated || body.as_deref().is_some_and(|b| b.len() > INLINE_MAX))
+                };
+                w.os(body_slice); w.oi(*exit); w.os(signal.as_deref());
+                w.push(u8::from(*timeout) | (u8::from(*killed) << 1) | (u8::from(trunc) << 2));
+            }
         }
         NoticeKind::Text(t) => { w.push(6); w.s(t); }
         NoticeKind::Idle(None) => w.push(7),
@@ -336,10 +353,25 @@ pub(in crate::model) fn read_notice_core(r: &mut R<'_>, lossless_cold: bool) -> 
         11 if !lossless_cold => NoticeKind::Moved { directory: r.s()?, previous: Some(r.s()?) },
         3 => NoticeKind::Instructions { sources: (0..r.n()?).map(|_| r.s()).collect::<Option<Vec<_>>>()? },
         4 => NoticeKind::Restart,
-        5 => NoticeKind::Finished(Finished {
-            agent: r.os()?, subagent: r.b()?, outcome: read_outcome(r, lossless_cold)?,
-            data: r.os()?, required: r.b()?, shell: r.os()?, child: r.os()?,
-        }),
+        tag @ (5 | 14) => {
+            let agent = r.os()?.map(String::into_boxed_str);
+            let (subagent, outcome) = (r.b()?, read_outcome(r, lossless_cold)?);
+            let (data, required, shell, child) = (r.os()?, r.b()?, r.os()?, r.os()?);
+            let shell_result = if tag == 14 {
+                let (body, did_cap) = match opt_str_slice(r)? {
+                    Some(raw) => crate::model::notice::cap_shell_body(raw),
+                    None => (None, false),
+                };
+                let (exit, signal, flags) = (r.oi()?, r.os()?.map(String::into_boxed_str), r.u8()?);
+                Some(std::sync::Arc::new(ShellFinished {
+                    body, exit, signal,
+                    timeout: flags & 1 != 0, killed: flags & 2 != 0, truncated: (flags & 4 != 0) || did_cap,
+                }))
+            } else {
+                None
+            };
+            NoticeKind::Finished(Finished { agent, subagent, outcome, data, required, shell, child, shell_result })
+        }
         6 => NoticeKind::Text(r.s()?),
         7 => NoticeKind::Idle(None),
         13 => NoticeKind::Idle(Some(Box::new((read_step_error(r, !lossless_cold)?, r.i()?)))),
