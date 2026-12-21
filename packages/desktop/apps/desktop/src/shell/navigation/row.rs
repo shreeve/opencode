@@ -114,12 +114,12 @@ fn render_draft_row(s: &App, p: &Pal, d: &DraftRow, selected: bool, pos: usize, 
         let id = d.draft.id.as_ref().to_owned();
         return wrap.retained(&slot.sidebar_draft_region, move |s: &App, cx: &mut rune::Cx<App>| {
             let p = &crate::view::WindowPalette::sync_retained(s, cx);
-            let title = crate::tabs::draft_title(super::drafts::draft_text_untracked(s, &id));
+            let title = super::drafts::title_untracked(s, &id);
             crate::view::note_draft_title_rendered(s, &id);
             render_draft_row_inner(p, &uid, &id, title, true, pos, size)
         });
     }
-    let title = crate::tabs::draft_title(Some(&d.draft.preview));
+    let title = super::drafts::title_untracked(s, &d.draft.id);
     wrap.child(render_draft_row_inner(p, d.uid.as_str(), d.draft.id.as_ref(), title, selected, pos, size))
 }
 
