@@ -63,10 +63,12 @@ fn reopen(s: &mut App, server: &ServerKey, id: &str, tx: &mut Tx) {
     tx.scroll_into_view_in(super::list::SCROLL_KEY, format!("nav-vhdr-{section}"));
 }
 
-/// Sort: Recent (every session) or Manual (your open tabs, like side tabs).
+/// Order the sort choices by their displayed names in the current language.
 fn sort_menu(s: &App) -> Menu {
     let current = s.settings.new_navigation.sidebar_sort;
-    let sort = SidebarSort::ALL.into_iter().fold(Menu::new(t!("rune.navigation.sort.title")).min_width(160.0), |m, o| {
+    let mut options = SidebarSort::ALL;
+    options.sort_by(|a, b| rune::text::compare_names(a.label(), b.label()));
+    let sort = options.into_iter().fold(Menu::new(t!("rune.navigation.sort.title")).min_width(160.0), |m, o| {
         m.item(Item::new(format!("navv:sort:{}", o.name()), o.label()).radio(o == current))
     });
     Menu::new(t!("navigation.view.title"))
