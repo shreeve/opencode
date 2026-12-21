@@ -25,6 +25,9 @@ pub struct Pal {
     pub generation: u64,
     pub bg_base: Color,
     pub bg_deep: Color,
+    pub sidebar: Color,
+    pub body: Color,
+    pub inactive_body: Color,
     pub layer1: Color,
     pub layer2: Color,
     pub layer3: Color,
@@ -494,6 +497,7 @@ fn build(theme: usize, generation: u64, dark: bool, raised: bool, readable: bool
         None => { let mode = usize::from(dark); ThemeSrc::Default { mode, blend_bg: default_oc2::color_at(mode, default_oc2::BLEND_BG_SLOT) } }
     };
     let c = |id: Tok| t.color(id);
+    let light = crate::readability::default_light(theme, dark, raised);
     let (text, layer2, bg_accent) = (c(k!("text-text-base")), c(k!("background-bg-layer-02")), c(k!("background-bg-accent")));
     let (themed, success, danger, code_bg) = (theme > 0 && !fell_back, c(k!("state-fg-success")), c(k!("state-fg-danger")), c(k!("background-stronger")));
     let (diff_add, diff_del) = if themed { (c(k!("syntax-diff-add")), c(k!("syntax-diff-delete"))) } else { (success, danger) };
@@ -547,6 +551,9 @@ fn build(theme: usize, generation: u64, dark: bool, raised: bool, readable: bool
         v1_icon_strong: if themed { text } else { hex(if dark { "#ededed" } else { "#171717" }) },
         v1_icon_weak: oc2(k!("icon-icon-faint"), "#343434", "#dbdbdb"),
         bg_base: c(k!("background-bg-base")), bg_deep: c(k!("background-bg-deep")),
+        sidebar: if light { c(k!("background-bg-sidebar")) } else { c(k!("background-bg-deep")) },
+        body: if light { c(k!("text-text-body")) } else { text },
+        inactive_body: if light { c(k!("text-text-body-inactive")) } else { text },
         layer1: c(k!("background-bg-layer-01")), layer2, layer3: c(k!("background-bg-layer-03")),
         contrast: c(k!("background-bg-contrast")), text, muted: c(k!("text-text-muted")),
         faint: c(k!("text-text-faint")), accent: c(k!("text-text-accent")),

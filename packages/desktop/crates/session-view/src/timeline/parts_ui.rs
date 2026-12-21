@@ -561,13 +561,13 @@ pub(super) fn bleed_style_for(
     match tw {
         TableWidth::BleedRight => {
             let gutter = (avail_w - col_w) * 0.5;
-            let style = markdown_style(p, p.text, col_w + gutter)
+            let style = markdown_style(p, p.body, col_w + gutter)
                 .prose_width(measure)
                 .diagram_max_width(col_w);
             Some((style, false, avail_w, gutter))
         }
         TableWidth::BleedSymmetric => {
-            let style = markdown_style(p, p.text, avail_w)
+            let style = markdown_style(p, p.body, avail_w)
                 .prose_width(measure)
                 .prose_center(true)
                 .diagram_max_width(col_w);

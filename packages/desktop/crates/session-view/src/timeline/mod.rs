@@ -318,6 +318,7 @@ mod timeline_ops {
         fn rows(&self, t: &Transcript) -> Rc<Projection>;
         fn assistive(&self) -> bool;
         fn ends(&self) -> &Ends;
+        fn displayed_session_id(&self) -> Option<&str>;
         fn more_above(&self, id: &str) -> bool;
         fn partial_output(&self, id: &str) -> Option<&str>;
         fn loading_error(&self, id: &str) -> Option<&str>;
@@ -364,6 +365,7 @@ mod timeline_ops {
         fn rows(&self, t: &Transcript) -> Rc<Projection> { rows(self, t) }
         fn assistive(&self) -> bool { <S as TimelineHost>::assistive(self) }
         fn ends(&self) -> &Ends { <S as TimelineHost>::ends(self) }
+        fn displayed_session_id(&self) -> Option<&str> { <S as TimelineHost>::displayed_session_id(self) }
         fn more_above(&self, id: &str) -> bool { <S as TimelineHost>::more_above(self, id) }
         fn partial_output(&self, id: &str) -> Option<&str> { <S as TimelineHost>::partial_output(self, id) }
         fn loading_error(&self, id: &str) -> Option<&str> { <S as TimelineHost>::loading_error(self, id) }
@@ -523,6 +525,15 @@ fn timeline_inner_ops(
         View::Preview => (None, false),
     };
     let t = t.filter(|_| !s.ends().due(id));
+    // Capture this pane's ink before virtual rows are built beside other sessions.
+    use opencode_ui::readability::{Body, body};
+    let dim = match body() {
+        Body::Theme => false,
+        Body::Light => s.displayed_session_id() != Some(id),
+        Body::LightInactive => true,
+    };
+    let inactive = dim.then(|| Pal { body: p.inactive_body, ..*p });
+    let p = inactive.as_ref().unwrap_or(p);
     let (prep, stack_base) = chrome::prepare_timeline(
         p, id, (t.is_some(), lane, top, header.is_some()),
         &chrome::TimelinePrepHooks {

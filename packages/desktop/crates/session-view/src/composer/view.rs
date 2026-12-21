@@ -214,7 +214,13 @@ fn prompt_field_face(p: &Pal, spec: PromptFieldSpec<'_>) -> El {
         .pr(12.0 - SCROLLBAR)
         .pt(16.0)
         .pb(8.0)
-        .color(p.text)
+        .color(if spec.shell {
+            p.text
+        } else if opencode_ui::readability::body() == opencode_ui::readability::Body::LightInactive {
+            p.inactive_body
+        } else {
+            p.body
+        })
         // Break inside overlong tokens (`overflow-wrap: anywhere`, matching `dock/question/shared.rs`)
         // so unbroken words don't clip past the vertical-only scroller and hide the caret.
         .wrap_anywhere()

@@ -1,6 +1,7 @@
 //! Per-window palette, contrast, readability, accessibility, and `RenderTier` thread-local sync
 //! shared between `view::app` and isolated `RetainedRegion` builders.
 
+use opencode_ui::readability::{self, Body};
 use rune::Cx;
 
 use crate::App;
@@ -15,12 +16,14 @@ pub(crate) struct WindowPalette {
     _system_accent: opencode_ui::SystemAccentGuard,
     _pal_scope: crate::palette::PalGuard,
     prev_a11y_active: Option<bool>,
+    prev_body: Body,
 }
 
 impl Drop for WindowPalette {
     fn drop(&mut self) {
         if let Some(prev) = self.prev_a11y_active {
             opencode_ui::style::set_a11y_active(prev);
+            readability::set_body(self.prev_body);
         }
     }
 }
@@ -92,5 +95,6 @@ fn sync_window_palette_inner(
     let _system_accent = opencode_ui::enter_system_accent(cx.core.system_accent);
     let resolved = pal(s.dark(cx));
     let _pal_scope = crate::palette::enter(&resolved);
-    WindowPalette { pal: resolved, _render_tier, _system_accent, _pal_scope, prev_a11y_active }
+    let body = Body::for_window(&resolved, rune::Tracked::untracked(&s.plugins).window_blurred.get());
+    WindowPalette { pal: resolved, _render_tier, _system_accent, _pal_scope, prev_a11y_active, prev_body: readability::set_body(body) }
 }

@@ -40,6 +40,7 @@ fn readable_weight(dark: bool) -> f32 {
 
 /// Prose body font for the current readability mode.
 pub fn md_font(dark: bool) -> TextStyle {
+    if let Some(font) = crate::readability::body_font() { return font; }
     if !crate::readability::active() {
         return MD;
     }
@@ -63,6 +64,7 @@ pub fn md_headings() -> [TextStyle; 4] {
 
 /// User prompt bubble font for the current readability mode.
 pub fn bubble_font(dark: bool) -> TextStyle {
+    if let Some(font) = crate::readability::body_font() { return font; }
     if !crate::readability::active() {
         return BUBBLE;
     }
