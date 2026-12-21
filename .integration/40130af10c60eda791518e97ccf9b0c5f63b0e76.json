@@ -1,0 +1,21 @@
+{
+  "base": "126d4f8f052aa99b619381f1aaed6b02bc3c66a6",
+  "tips": {
+    "terminal-theme": "126d4f8f052aa99b619381f1aaed6b02bc3c66a6",
+    "build-info": "f009917fe262a4edbc7b7b64fc39275561566389",
+    "alphabetic-sort": "ea796f37e294b9dc4ad64ed75471bba1f1044ad4",
+    "sidebar-actions": "c74e8b7ffa6ef2279b0a864d19647bfb3a0f7cc9",
+    "close-draft": "c03faa8661c371a3bd5c7d0d702c9c6f136f53a4",
+    "split-sessions": "d2d420409f047e77da4adba4c93031cc0dec654c",
+    "light-appearance": "274fcb88666dc3c3141cee5b054b7c7f516d01f0"
+  },
+  "branches": [
+    "build-info",
+    "alphabetic-sort",
+    "sidebar-actions",
+    "close-draft",
+    "split-sessions",
+    "light-appearance"
+  ],
+  "head": "40130af10c60eda791518e97ccf9b0c5f63b0e76"
+}

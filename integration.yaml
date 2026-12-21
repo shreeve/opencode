@@ -1,0 +1,10 @@
+# /sync and /update build this selection. /restart builds local as it stands.
+# Base: upstream/dev, upstream/production, a release tag, or a commit ID.
+base: upstream/dev
+
+# Local branch names in merge order. Use branches: [] for a base-only build.
+branches:
+  - build-info
+  - sidebar-actions
+  - split-sessions
+  - light-appearance
