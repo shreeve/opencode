@@ -537,8 +537,6 @@
   "rune.session.slowCopy": "This server is slow to answer · showing what was saved",
   "rune.session.splitHorizontal": "Split Horizontally",
   "rune.session.splitVertical": "Split Vertically",
-  "rune.session.jobResult": "Background result",
-  "rune.session.status.waitingBackground": "Waiting for background work",
   "rune.session.status.waitingSubagent": "Waiting for subagent",
   "rune.session.status.waitingSubagents": "Waiting for subagents",
   "rune.session.untitled": "Untitled session",
