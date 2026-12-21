@@ -211,13 +211,8 @@ fn prompt_field_face(p: &Pal, spec: PromptFieldSpec<'_>) -> El {
         .pr(12.0 - SCROLLBAR)
         .pt(16.0)
         .pb(8.0)
-        .color(if spec.shell {
-            p.text
-        } else if opencode_ui::readability::body() == opencode_ui::readability::Body::LightInactive {
-            p.inactive_body
-        } else {
-            p.body
-        })
+        // Read-only previews keep the inactive color. Only the live editor follows window focus.
+        .color(if spec.shell { p.text } else { p.inactive_body })
         // Break inside overlong tokens (`overflow-wrap: anywhere`, matching `dock/question/shared.rs`)
         // so unbroken words don't clip past the vertical-only scroller and hide the caret.
         .wrap_anywhere()
@@ -499,6 +494,11 @@ fn finish_prompt_pad<S: ComposerHost>(s: &S, p: &Pal, prep: PromptPadPrep<'_>) -
             s.composer_send(tx);
         }
     });
+    let prompt = if !prep.shell && opencode_ui::readability::body() == opencode_ui::readability::Body::Light {
+        prompt.color(p.body)
+    } else {
+        prompt
+    };
     prompt_pad_frame(p, prompt, prep.fade, prep.ghost, prep.empty)
 }
 
