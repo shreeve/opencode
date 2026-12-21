@@ -371,8 +371,8 @@ impl App {
                 self.select_tab(&uid, tx);
             } else {
                 // Nothing to go back to: let the landing pick the last tab or a new draft.
-                *self.gestures.home_open = false;
-                tx.settle();
+                crate::start_location::cancel_pending_new_session(self);
+                *self.gestures.home_open = false; tx.settle();
             }
             return false;
         }
@@ -409,13 +409,11 @@ impl App {
     }
 
     /// Picks the folder for the open draft (Desktop's `updateDraft`), and for drafts to come.
-    pub fn set_draft_dir(&mut self, dir: String) {
+    pub(crate) fn update_draft_dir(&mut self, dir: String) {
         if self.can_reveal_outside() && !dir.is_empty() {
             let _ = self.pinned_local_root(&dir);
         }
-        crate::view::draft_location::picked(self, &dir);
         self.forget_new_worktree();
-        self.note_destination(&dir, "default");
         let open = match &*self.route {
             Route::Draft(id) => self.tabs.iter_mut().find(|t| t.id == *id && t.directory != dir),
             _ => None,
@@ -515,6 +513,7 @@ impl App {
     pub(crate) fn select_tab_mode(&mut self, key: &str, mode: crate::session::meta::open::OpenMode, tx: &mut Tx) {
         #[cfg(feature = "frame-profile")]
         let _profile = crate::tab_profile::scope("select_tab");
+        crate::start_location::cancel_pending_new_session(self);
         let Some(tab) = self.tab(key).cloned() else { return self.open_mode(key, mode, tx) };
         crate::tabs::strip_motion::cancel_user_close(self, &tab.uid());
         let changing = self.current_tab().as_deref() != Some(tab.uid().as_str());
@@ -532,9 +531,7 @@ impl App {
         self.pages.set_active(None);
         crate::session::meta::open::arm_draft_side_effects(self, &tab.id, mode, tx);
         let _ = self.show_draft();
-        if changing {
-            crate::shell::memory_reclaim::on_tab_switched(self, None);
-        }
+        if changing { crate::shell::memory_reclaim::on_tab_switched(self, None); }
         if !crate::auto_focus_composer(tx) {
             if rune::Tracked::untracked(&self.composer).focused { self.composer.focused = false; }
         } else if self.fixture_run.stage.is_none() {
@@ -613,7 +610,7 @@ impl App {
                 Some(next) => self.select_tab(&next, tx),
                 None => {
                     self.close_picker(false);
-                    self.go_home(tx);
+                    self.open_home(tx);
                     // Desktop leaves nothing focused on Home after its last tab (`fn-key-tab.close`),
                     // where the closed page's focus would fall to New session.
                     tx.blur();

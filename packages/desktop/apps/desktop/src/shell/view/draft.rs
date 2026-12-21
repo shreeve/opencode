@@ -112,6 +112,8 @@ pub(super) fn draft_layout(s: &App, p: &Pal, panel_sz: (f32, f32), parked: Optio
     {
         if let Some(slot) = s.kernel.slots.try_untracked(&super::composer::COMPOSER_EDITOR_REGION) {
             slot.last_draft_chrome_stamp.set(None);
+            slot.last_draft_submit_flags.set(None);
+            slot.last_draft_multiline_fade.set(false);
             slot.last_draft_title_hash.set(None);
         }
         return col()
@@ -136,8 +138,13 @@ pub(super) fn draft_layout(s: &App, p: &Pal, panel_sz: (f32, f32), parked: Optio
     let missing = crate::location_missing::replaces_composer(s);
     let egg = egg_live(s);
     if parked.is_none() && let Some(slot) = s.kernel.slots.try_untracked(&super::composer::COMPOSER_EDITOR_REGION) {
+        let retained = !missing && !egg;
         slot.last_draft_chrome_stamp
-            .set((!missing && !egg).then(|| super::composer::composer_chrome_stamp_hash(s)));
+            .set(retained.then(|| super::composer::composer_chrome_stamp_hash(s)));
+        if !retained {
+            slot.last_draft_submit_flags.set(None);
+            slot.last_draft_multiline_fade.set(false);
+        }
     }
     let live = || rune::region_with("draft-composer", (composer_stamp(s, p), show_folder), || {
         let primary = if missing {
@@ -145,7 +152,7 @@ pub(super) fn draft_layout(s: &App, p: &Pal, panel_sz: (f32, f32), parked: Optio
         } else if !egg
             && let Some(slot) = s.kernel.slots.try_untracked(&super::composer::COMPOSER_EDITOR_REGION)
         {
-            composer_retained(s, p, &slot.draft_region).max_w(880.0)
+            composer_retained(s, p, &slot.draft_region, &slot.draft_submit_region).max_w(880.0)
         } else {
             composer(s, p).max_w(880.0)
         };
