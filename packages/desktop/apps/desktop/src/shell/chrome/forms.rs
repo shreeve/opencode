@@ -175,6 +175,7 @@ impl App {
                             session_view::dock::permission::QueueState::Showing {
                                 session: cur,
                                 request_id,
+                                ..
                             } if cur.as_str() == active => Some(request_id.as_str()),
                             _ => None,
                         }
@@ -225,7 +226,9 @@ impl App {
         self.pending.retain(|p| p.id() != id);
         self.requests.retain(|(_, r)| r != id);
         self.request_reads.forget_sse(id);
-        self.kernel.slots.get_mut(&crate::question::QUESTION).forget(id);
+        if self.kernel.slots.try_untracked(&crate::question::QUESTION).is_some_and(|d| d.has_request(id)) {
+            self.kernel.slots.get_mut(&crate::question::QUESTION).forget(id);
+        }
         self.remove_permission_sent(id);
         crate::notifications::answered(self, id);
     }

@@ -93,6 +93,10 @@ impl session_view::TimelineHost for App {
         self.settings.timeline_tiles()
     }
     fn timeline_highlighted_row(&self, session: &str) -> Option<&str> {
+        // `session_body` already tracks and stamps `highlighted_row(s, shown)` into `shown_extras`
+        // outside `session-content-*` and `timeline-fade-*`; pause tracking here so `&*app.route`
+        // and `TIMELINE_NAV` never subscribe parked tab regions to cross-tab switches.
+        let _paused = rune::tracked::Paused::new();
         plugin_host::services::timeline::highlighted_row(self, session)
     }
     fn timeline_detail(&self) -> session_view::detail::Detail {
@@ -112,6 +116,19 @@ impl session_view::TimelineHost for App {
         native: rune::El,
     ) -> Option<rune::El> {
         plugin_host::surfaces::code_block(self, p, language, key, code, streaming, version, native)
+    }
+    fn code_blocks_version(&self) -> u64 { plugin_host::surfaces::code_blocks_version(self) }
+    fn enter_code_blocks<R>(&self, session: Option<&str>, f: impl FnOnce() -> R) -> R {
+        plugin_host::bridge::cx::enter_view(self, session, f)
+    }
+    fn active_code_blocks_version() -> u64 { plugin_host::surfaces::active_code_blocks_version() }
+    fn has_markdown_code_blocks() -> bool { plugin_host::surfaces::has_markdown_code_blocks() }
+    fn may_match_markdown_code_block(language: &str) -> bool { plugin_host::surfaces::may_match_markdown_code_block(language) }
+    fn has_diff_code_blocks() -> bool { plugin_host::surfaces::has_diff_code_blocks() }
+    fn markdown_code_block(
+        p: &palette::Pal, language: &str, key: &str, code: &str, streaming: bool,
+    ) -> Option<rune::El> {
+        plugin_host::surfaces::markdown_code_block(p, language, key, code, streaming)
     }
     fn shell_output(&self, shell: &str) -> Option<&str> {
         self.kernel.slots.untracked(&crate::subagents::SHELLS).follow.output(shell)
@@ -254,6 +271,9 @@ impl session_view::TimelineHost for App {
     fn transcript_changed_from(&self, session: &str, since: u64) -> Option<usize> {
         App::transcript_changed_from(self, session, since)
     }
+    fn transcript_change_since(&self, session: &str, since: u64) -> Option<(usize, usize)> {
+        App::transcript_change_since(self, session, since)
+    }
     fn transcript_source_id(&self) -> u64 {
         rune::Tracked::id(&self.transcripts)
     }
@@ -375,6 +395,9 @@ impl session_view::TimelineHost for App {
     }
     fn ends_mut(&mut self) -> &mut jump::Ends {
         &mut self.timeline_fx.ends
+    }
+    fn invalidate_jump_controls(&self, id: &str) -> bool {
+        crate::view::invalidate_session_jump_controls_for(self, id)
     }
     fn math_client(&self) -> Option<&rune_kit::math::Client> {
         Some(self.kernel.slots.untracked(&crate::app::MATH))
@@ -577,6 +600,18 @@ impl session_view::TimelineHost for App {
     }
     fn subagent_waiting(&self, child: &str) -> bool {
         state::subagent_waiting(self, child)
+    }
+    fn has_running_subagent(&self, session: &str) -> bool {
+        let _paused = rune::tracked::Paused::new();
+        agent_rows::has_shown_running_subagent_row(self, session)
+    }
+    fn drawn_running_subagent(&self, session: &str, wake_on_match: bool) -> Option<bool> {
+        let _paused = rune::tracked::Paused::new();
+        let running = agent_rows::has_drawn_running_subagent_row(self, session);
+        if running && wake_on_match {
+            agent_rows::wake_for_reentered_row(self);
+        }
+        Some(running)
     }
     fn shell_job_running(&self, shell: &str) -> bool {
         self.running_jobs_untracked().any(|j| {
