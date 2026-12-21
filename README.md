@@ -109,14 +109,15 @@ For a fresh clone, use these branch names when recreating the checkouts:
 
 | Fork branch | Local branch | Checkout |
 | --- | --- | --- |
-| `dev-base` | `dev` | `upstream/` |
+| `upstream` | `dev` | `upstream/` |
 | `local` | `local` | `local/` |
 | `build-info` | `build-info` | `worktrees/build-info/` |
 | `light-appearance` | `light-appearance` | `worktrees/light-appearance/` |
 | `sidebar-actions` | `sidebar-actions` | `worktrees/sidebar-actions/` |
 | `split-sessions-dev` | `split-sessions` | `worktrees/split-sessions/` |
 
-Keep `origin` pointed at the fork. Add `https://github.com/anomalyco/opencode.git`
+`origin/upstream` is the saved baseline on the fork. Keep `origin` pointed
+at the fork. Add `https://github.com/anomalyco/opencode.git`
 as `upstream` and fetch its `dev` and `production` branches before building.
 The fork's `dev` and `split-sessions` are the base and head of PR #1.
 `split-review` holds the separate review version without a checkout.
