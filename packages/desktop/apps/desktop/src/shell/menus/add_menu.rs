@@ -549,7 +549,10 @@ impl App {
 pub fn trigger(s: &App, p: &Pal) -> El {
     #[cfg(all(target_arch = "wasm32", rune_wasm_split))]
     split::observe_trigger(s);
-    let open = s.kernel.slots.get(&ADD_MENU).open();
+    shell_hidden(s, trigger_face(p, s.kernel.slots.get(&ADD_MENU).open()))
+}
+
+pub(crate) fn trigger_face(p: &Pal, open: bool) -> El {
     let mut b = el()
         .key("add")
         .role("button")
@@ -584,7 +587,7 @@ pub fn trigger(s: &App, p: &Pal) -> El {
             .hover(p.hover)
             .press(p.pressed);
     }
-    shell_hidden(s, b)
+    b
 }
 
 /// The + button and the pickers in shell mode: still in their places, faded out over 200 ms

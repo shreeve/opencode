@@ -42,6 +42,7 @@ it.live("reports full_codemode on by default in dev builds", () =>
         env_secrets: false,
         sidebar_multi_select: true,
         no_project: true,
+        split_sessions: true,
       },
     })
   }),
@@ -56,6 +57,7 @@ it.live("reports full_codemode off by default in releases", () =>
       env_secrets: false,
       sidebar_multi_select: false,
       no_project: false,
+      split_sessions: false,
     })
   }),
 )
@@ -70,6 +72,7 @@ it.live("follows the project's opencode.json", () =>
       env_secrets: false,
       sidebar_multi_select: false,
       no_project: false,
+      split_sessions: false,
     })
     expect(off.body.data).toEqual({
       full_codemode: false,
@@ -77,6 +80,7 @@ it.live("follows the project's opencode.json", () =>
       env_secrets: false,
       sidebar_multi_select: true,
       no_project: true,
+      split_sessions: true,
     })
   }),
 )
@@ -85,16 +89,17 @@ it.live("lets OPENCODE_FLAGS override config", () =>
   Effect.gen(function* () {
     const on = yield* request({
       channel: "latest",
-      overrides: "full_codemode",
+      overrides: "full_codemode,split_sessions",
       project: { experimental: { full_codemode: false } },
     })
-    const off = yield* request({ channel: "dev", overrides: "-full_codemode" })
+    const off = yield* request({ channel: "dev", overrides: "-full_codemode,-split_sessions" })
     expect(on.body.data).toEqual({
       full_codemode: true,
       mcp_apps: false,
       env_secrets: false,
       sidebar_multi_select: false,
       no_project: false,
+      split_sessions: true,
     })
     expect(off.body.data).toEqual({
       full_codemode: false,
@@ -102,6 +107,7 @@ it.live("lets OPENCODE_FLAGS override config", () =>
       env_secrets: false,
       sidebar_multi_select: true,
       no_project: true,
+      split_sessions: false,
     })
   }),
 )
@@ -115,6 +121,7 @@ it.live("only reports allowlisted flags", () =>
       "env_secrets",
       "sidebar_multi_select",
       "no_project",
+      "split_sessions",
     ])
   }),
 )
