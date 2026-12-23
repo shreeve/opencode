@@ -77,7 +77,7 @@ const browser = (app: App.Info) =>
             response.writeHead(404).end("Not found")
             return
           }
-          const error = url.searchParams.get("error_description") ?? url.searchParams.get("error")
+          const error = url.searchParams.get("error_description") || url.searchParams.get("error")
           const value = url.searchParams.get("code")
           if (error) {
             Deferred.doneUnsafe(code, Exit.fail(new Error(error)))
@@ -349,7 +349,7 @@ export const OpenAIPlugin = define({
       Effect.sync(() => {
         delete evt.options.maxTokens
       })
-    for (const name of ["context", "compaction"] as const)
+    for (const name of ["context", "compaction", "generate"] as const)
       yield* ctx.session.hook(name, omitOutputLimit, { providerID: Provider.ID.openai })
     yield* ProviderRefresh.onSwitch(
       "openai",
