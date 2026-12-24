@@ -63,18 +63,10 @@ import {
   RequestInterruptedError,
   SessionExpiredError,
   SkillMismatchError,
+  toError,
 } from "./errors.js"
 
-export {
-  ConnectError,
-  EventStreamRejectedError,
-  EventStreamTerminatedError,
-  NeedsAuthError,
-  ReplyLostError,
-  RequestInterruptedError,
-  SessionExpiredError,
-  SkillMismatchError,
-}
+export { ConnectError, EventStreamTerminatedError, NeedsAuthError, SkillMismatchError }
 
 const DEFAULT_STARTUP_TIMEOUT = 30_000
 const DEFAULT_CATALOG_TIMEOUT = 30_000
@@ -87,22 +79,29 @@ export const ProbeTimeout = Context.Reference<number>("@opencode/McpClient/Probe
 })
 // SEP-2243 HeaderMismatch; the SDK does not export the constant.
 const HEADER_MISMATCH = -32020
-const toError = (error: unknown) => (error instanceof Error ? error : new Error(String(error)))
 
-// JSON object members and required are unordered, but arrays such as enum and anyOf retain their rendered order.
-const canonicalize = (value: unknown): unknown => {
-  if (Array.isArray(value)) return value.map(canonicalize)
+// JSON object members and schema required arrays are unordered, but literal values and other arrays retain order.
+const LITERAL_KEYS = new Set(["const", "default", "example", "examples", "enum"])
+const canonicalize = (value: unknown, inLiteral = false): unknown => {
+  if (Array.isArray(value)) return value.map((entry) => canonicalize(entry, inLiteral))
   if (!isRecord(value)) return value
   return Object.fromEntries(
     Object.entries(value)
       .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
       .map(([key, entry]) => [
         key,
-        key === "required" && Array.isArray(entry) && entry.every((item) => typeof item === "string")
+        !inLiteral && key === "required" && Array.isArray(entry) && entry.every((item) => typeof item === "string")
           ? [...entry].sort()
-          : canonicalize(entry),
+          : canonicalize(entry, inLiteral || LITERAL_KEYS.has(key)),
       ]),
   )
+}
+
+// Fetch reports network failures as a TypeError carrying a system error code: Bun sets it on the TypeError
+// itself, Node's undici on its cause ("fetch failed" with cause ENOTFOUND, UND_ERR_CONNECT_TIMEOUT, ...).
+const networkCode = (error: TypeError) => {
+  const source = "code" in error ? error : error.cause
+  return source instanceof Object && "code" in source && typeof source.code === "string" ? source.code : undefined
 }
 
 // HTTP statuses and network error codes live on error properties and are lost once flattened to a message.
@@ -111,19 +110,20 @@ const describe = (error: unknown) => {
   const detail =
     error instanceof SdkHttpError
       ? `HTTP ${error.status}`
-      : !(error instanceof SdkError) && "code" in error && typeof error.code === "string"
-        ? error.code
-        : undefined
+      : error instanceof TypeError
+        ? networkCode(error)
+        : !(error instanceof SdkError) && "code" in error && typeof error.code === "string"
+          ? error.code
+          : undefined
   return detail && !error.message.includes(detail) ? `${error.message} (${detail})` : error.message
 }
 
 // Overloaded or restarting servers and dropped connections usually recover within a second.
-// Fetch reports network failures as a TypeError carrying a system error code.
 // 501 means the server will never support the request.
 const isTransient = (error: unknown) =>
   error instanceof SdkHttpError
     ? error.status === 408 || error.status === 429 || (error.status >= 500 && error.status !== 501)
-    : error instanceof TypeError && "code" in error
+    : error instanceof TypeError && ("code" in error || networkCode(error) !== undefined)
 
 // MCP Events (SEP-3415), a beta extension on 2026-07-28. Every `notifications/events/*` names its stream by the
 // JSON-RPC id of the `events/stream` request that opened it.
