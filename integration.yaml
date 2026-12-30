@@ -7,4 +7,6 @@ branches:
   - build-info
   - sidebar-actions
   - split-sessions
+  # u-huey's upstream PR #76347, built on split-sessions. Refresh with: git fetch upstream pull/76347/head
+  - drag-to-split
   - light-appearance

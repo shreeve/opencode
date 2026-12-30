@@ -1,6 +1,8 @@
 #!/bin/bash
 set -euo pipefail
 export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$HOME/.bun/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+# Use the version pinned in rust-toolchain.toml; mise exports an override.
+unset RUSTUP_TOOLCHAIN
 export CARGO_TARGET_DIR="$HOME/Data/Code/opencode/local/packages/desktop/target"
 export OPENCODE_RUNE_APP_NAME="OpenCode Dev"
 export OPENCODE_RUNE_BUNDLE_ID=ai.opencode.desktop.local

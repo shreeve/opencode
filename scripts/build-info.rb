@@ -38,7 +38,7 @@ puts JSON.generate(
   version: JSON.parse(File.read(File.join(root, "package.json"))).fetch("version"),
   built: Time.now.strftime("%Y-%m-%d %H:%M"),
   head: head, dirty: !git("status", "--porcelain").empty?,
-  base: base, commits: git("rev-list", "--count", "#{base}..#{head}").to_i,
+  base: base, commits: git("rev-list", "--count", "--no-merges", "#{base}..#{head}").to_i,
   branches: branches,
   upstream: {
     dev: dev, ahead: ahead, behind: behind,

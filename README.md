@@ -114,18 +114,20 @@ For a fresh clone, use these branch names when recreating the checkouts:
 | `build-info` | `build-info` | `worktrees/build-info/` |
 | `light-appearance` | `light-appearance` | `worktrees/light-appearance/` |
 | `sidebar-actions` | `sidebar-actions` | `worktrees/sidebar-actions/` |
-| `split-sessions-dev` | `split-sessions` | `worktrees/split-sessions/` |
+| `split-sessions` | `split-sessions` | `worktrees/split-sessions/` |
 
 `origin/upstream` is the saved baseline on the fork. Keep `origin` pointed
 at the fork. Add `https://github.com/anomalyco/opencode.git`
 as `upstream` and fetch its `dev` and `production` branches before building.
-The fork's `dev` and `split-sessions` are the base and head of PR #1.
-`split-review` holds the separate review version without a checkout.
+The fork's `split-sessions` branch is the head of both
+[fork PR #1](https://github.com/shreeve/opencode/pull/1) and
+[upstream PR #74751](https://github.com/anomalyco/opencode/pull/74751).
+Dev uses that same local branch. Keep personal composer colors in `light-appearance`.
 
 ## Reading the build footer
 
 - The first line shows the source version, upstream base, and local commit
-  count. `+2 local` means two commits beyond the base, including any merge
+  count. `+2 local` means two commits beyond the base, not counting merge
   commits. `*` marks uncommitted edits. Click to see the build time, copy the
   local commit ID, and see which manifest branches contributed changes.
 - The second line compares the base with `dev`. Click it to open the GitHub
@@ -157,8 +159,10 @@ The resolved base, ordered branch tips, and verified commit are stored in
 version without changing `local`, create a detached worktree from the printed
 backup ref. No command pushes, rebases, or deletes contribution branches.
 
-The `split-review` branch is kept without a checkout for the published split-pane
-PR. To inspect it, run `git -C upstream worktree add ../worktrees/split-review split-review`.
+To verify the split-pane revision before updating, fetch `origin` and run
+`git -C upstream rev-list --left-right --count origin/split-sessions...split-sessions`.
+Two zeroes mean the local contribution matches both PRs. The local
+`split-sessions-dev` branch preserves the older combined implementation for recovery.
 
 Once upstream accepts a PR, check that the chosen base includes its changes,
 then remove that branch from the manifest for the next integration. Keep any
