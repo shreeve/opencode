@@ -100,6 +100,7 @@ impl App {
     /// root (`root_of(&t.id) != t.id`), including while an intermediate ancestor is still loading
     /// so `current_tab()` and `close_tab()` stay aligned.
     pub(crate) fn reconcile_child_tabs(&mut self, mut tx: Option<&mut Tx>) -> bool {
+        if self.session_list_surface() { return false; }
         let here = self.checkout.active_untracked();
         let all_tabs = rune::Tracked::untracked(&self.tabs);
         if !all_tabs.iter().any(|t| self.child_tab_root(here, all_tabs, t).is_some()) {
@@ -438,12 +439,12 @@ impl App {
         self.kernel.slots.get_mut(&crate::add_menu::ADD_MENU).park(id, session_view::composer::mode::Mode::Normal);
     }
 
-    /// Drops empty draft tabs (other than `keep`) and clears their parked/history entries.
+    /// Keep the selected draft and any empty drafts still open in other panes.
     fn prune_empty_drafts(&mut self, keep: Option<&str>) {
         let stale: Vec<String> = self.tabs.iter()
-            .filter(|t| t.is_draft() && keep != Some(t.id.as_str()) && !self.draft_has_content(&t.id))
-            .map(|t| t.id.clone())
-            .collect();
+            .filter(|t| t.is_draft() && keep != Some(t.id.as_str()))
+            .filter(|t| !crate::view::splits::holds_draft(self, &t.id) && !self.draft_has_content(&t.id))
+            .map(|t| t.id.clone()).collect();
         if stale.is_empty() { return; }
         self.tabs.retain(|t| !stale.iter().any(|id| t.is_draft() && t.id == *id));
         for id in stale { self.dispose_empty_draft_state(id); }
@@ -549,7 +550,9 @@ impl App {
     pub(crate) fn promote_draft(&mut self, id: &str, directory: &str, tx: &mut Tx) -> Option<String> {
         let Route::Draft(draft) = (*self.route).clone() else { return None };
         let idx = self.tabs.iter().position(|t| t.id == draft)?;
-        self.tabs[idx] = Tab::session(id, "", directory);
+        if self.session_list_surface() {
+            let closed = self.tabs.remove(idx); crate::tabs::sections::on_tab_closed(self, &closed);
+        } else { self.tabs[idx] = Tab::session(id, "", directory); }
         crate::view::sidebar::rows::start_at_top(self, tx);
         self.promote_draft_blobs(&draft, id);
         self.forget_draft_history(&draft);
@@ -561,10 +564,11 @@ impl App {
     /// A start failed: session `id`'s tab on `server` turns back into draft `draft` in its place
     /// (the promotion's rollback), or comes back at the end while its page is still showing.
     pub(crate) fn demote_session(&mut self, server: &opencode_kit::servers::ServerKey, id: &str, draft: &str, directory: &str) {
+        let session_list = self.session_list_surface();
         let back = Tab::draft(draft, directory).on(server.clone());
         match self.tabs.iter_mut().find(|t| !t.is_draft() && t.server == *server && t.id == id) {
             Some(tab) => *tab = back,
-            None if matches!(&*self.route, Route::Session { server: s, id: r } if s == server && r == id) => self.tabs.push(back),
+            None if session_list || matches!(&*self.route, Route::Session { server: s, id: r } if s == server && r == id) => self.tabs.push(back),
             None => return,
         }
         self.save_tabs();

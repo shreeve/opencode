@@ -14,7 +14,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 
 use opencode_kernel::Slot;
 use opencode_kit::model::{SessionInfo, SharedStr, intern_directory};
-use rune::{Cx, El, RetainedRegion, Tx, col};
+use rune::{Cx, El, RetainedRegion, Tx, col, el};
 
 use super::super::chrome::{WindowChrome, chrome, replace_chrome};
 use super::super::header::{self, plugins as header_plugins};
@@ -92,15 +92,18 @@ impl Drop for RetainedFrameGuard {
 /// Snapshot passed from `session_body` when mounting the pinned `session-header-overlay`.
 #[derive(Clone, Copy)]
 pub(super) struct HeaderMount<'a> {
+    pub(super) parked: bool,
     pub(super) target: &'a str,
     pub(super) loading: bool,
     pub(super) toggle_in_strip: bool,
+    pub(super) animate_side_slot: bool,
     pub(super) env: RetainedFrameEnv,
 }
 
 /// Snapshot passed from `session_body` when mounting the pinned `session-jump-controls` overlay.
 #[derive(Clone, Copy)]
 pub(super) struct JumpMount<'a> {
+    pub(super) parked: bool,
     pub(super) id: &'a str,
     pub(super) shown: &'a str,
     pub(super) child: bool,
@@ -191,6 +194,7 @@ fn build_header_bar(
     header_target: &str,
     loading: bool,
     toggle_in_strip: bool,
+    animate_side_slot: bool,
 ) -> El {
     let t = rune::Tracked::untracked(&s.transcripts)
         .get(header_target)
@@ -220,6 +224,7 @@ fn build_header_bar(
         s.session_untracked(header_target).or(saved.as_ref()),
         t,
         toggle_in_strip,
+        animate_side_slot,
         Some(header_ctx),
     )
 }
@@ -230,16 +235,19 @@ fn build_header_bar(
 /// rejects the retained container with `RetainedFallbackReason::UnsupportedSubtree`). Falls back
 /// to an inline child when `SESSION_OVERLAY_REGIONS` is not registered (minimal unit-test hosts).
 pub(super) fn mount_header(s: &App, p: &Pal, host: El, mount: HeaderMount<'_>) -> El {
-    let Some(slot) = s.kernel.slots.try_untracked(&SESSION_OVERLAY_REGIONS) else {
+    // Retained overlays follow the active route. Other panes render their own session inline.
+    let Some(slot) = s.kernel.slots.try_untracked(&SESSION_OVERLAY_REGIONS).filter(|_| !mount.parked) else {
         return host.child(build_header_bar(
             s,
             p,
             mount.target,
             mount.loading,
             mount.toggle_in_strip,
+            mount.animate_side_slot,
         ));
     };
     let toggle_in_strip = mount.toggle_in_strip;
+    let animate_side_slot = mount.animate_side_slot;
     let env = mount.env;
     let retained = col()
         .key("session-header-retained")
@@ -260,7 +268,7 @@ pub(super) fn mount_header(s: &App, p: &Pal, host: El, mount: HeaderMount<'_>) -
                 (s.displayed_session(id), s.loading_session(id))
             };
             let header_target = displayed.unwrap_or(id);
-            build_header_bar(s, p, header_target, loading, toggle_in_strip)
+            build_header_bar(s, p, header_target, loading, toggle_in_strip, animate_side_slot)
         });
     host.child(retained)
 }
@@ -374,7 +382,7 @@ pub(super) fn mount_jump_controls(s: &App, p: &Pal, mount: JumpMount<'_>) -> El 
     let host = col()
         .key("session-jump-controls")
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
-    let Some(slot) = s.kernel.slots.try_untracked(&SESSION_OVERLAY_REGIONS) else {
+    let Some(slot) = s.kernel.slots.try_untracked(&SESSION_OVERLAY_REGIONS).filter(|_| !mount.parked) else {
         return host.child(build_jump_inner(
             s,
             p,
@@ -505,4 +513,17 @@ pub(crate) fn invalidate_session_jump_controls_for(s: &App, shown: &str) -> bool
         return false;
     }
     slot.jump_controls.invalidate()
+}
+
+/// Holds the dock's height while the composer floats over the full panel.
+pub(super) fn composer_flight_gap() -> El {
+    let gap_h = rune::memo::layout_with("composer-dock", |r| r[3].max(0.0))
+        .filter(|h| h.is_finite())
+        .unwrap_or(0.0);
+    el().key("composer-flight-gap")
+        .transition(rune::Transition::none())
+        .w_full()
+        .h(gap_h)
+        .inert()
+        .a11y_hidden()
 }

@@ -36,6 +36,9 @@ impl PickerHost for App {
     fn pickers(&self) -> &Pickers {
         &self.composer_ext.pickers
     }
+    fn picker_zoom(&self) -> f32 {
+        self.effective_zoom()
+    }
     fn pickers_mut(&mut self) -> &mut Pickers {
         crate::model_prefs::ensure_loaded(self);
         &mut self.composer_ext.pickers
@@ -88,6 +91,9 @@ impl PickerHost for App {
                 effort: Effort::Chosen,
             },
         ))
+    }
+    fn picker_commit_embedded(&mut self, scope: &str, model: ModelRef) {
+        crate::plugin_host::native::thread::switch(self, scope, model);
     }
     fn picker_changed(&mut self, scope: &str) {
         saved::save(self, scope);
@@ -402,6 +408,22 @@ impl App {
             && rune::Tracked::untracked(&self.fixture_run.stage).is_none()
     }
 
+    /// Resolve the displayed draft's own overrides before falling back to its running model.
+    pub(crate) fn parked_selection(&self, key: &str, session: bool) -> (Selection, bool) {
+        let info = session.then(|| self.session_untracked(key)).flatten();
+        let enabled = self.agent_enabled_for(false, info.map(|i| i.agent.as_str()));
+        let pk = self.pickers();
+        let selected = match pk.selections.get(key) {
+            Some(pick) => self.with_inherited(pick.clone()),
+            None => self.durable_for(info.map(|i| Selection {
+                model: i.model.as_deref().cloned().unwrap_or_default(),
+                agent: i.agent.as_str().to_owned(),
+                effort: Effort::Chosen,
+            }), enabled),
+        };
+        (selected, enabled && !pk.catalog.agents.is_empty())
+    }
+
     /// Whether agent switching is enabled for a session or draft: `settings.show_agent`, a
     /// subagent session, or on Rune Web touch when another selectable primary agent is available
     /// (`opencode#62332`: multiple primary agents exist, or the current agent differs from a
@@ -480,6 +502,7 @@ impl App {
     /// partial or delayed echoes of local commits (`providers/models/selection.tsx` `reconcile`).
     pub fn selected_landed(&mut self, sid: &str, event: &SelectedEvent) {
         if event.kind == SelectedKind::Model && event.has_durable {
+            crate::plugin_host::native::thread::selected(self, sid, &event.durable.model);
             self.composer_ext.pickers.clear_switched(sid);
         }
         let is_subagent = !self.settings.show_agent && self.session(sid).is_some_and(|s| s.parent.is_some());

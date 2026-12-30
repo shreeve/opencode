@@ -489,7 +489,7 @@ pub(crate) fn on_tab_closed(
 ) {
     if !Tracked::untracked(&s.tabs).iter().any(|t| !t.is_draft() && crate::servers::runtime::same_peer_key(&t.server, server) && t.id.as_str() == id)
         && !matches!(Tracked::untracked(&s.route), Route::Session { server: srv, id: rid } if crate::servers::runtime::same_peer_key(srv, server) && rid.as_str() == id)
-    { crate::view::forget_editor_scroll_for(s, server, id); }
+    { crate::view::forget_editor_scroll_for(s, server, id); crate::plugin_host::ui::panel_scroll::forget_media_scroll_for(s, server, id); }
     let id = id.to_owned();
     let is_active_srv = *server == *crate::servers::runtime::active(s);
     let other_unreported = windows::any_other_window_unreported(&s.window.id);
@@ -497,7 +497,8 @@ pub(crate) fn on_tab_closed(
     if crate::servers::runtime::with_server(s, server, |s| {
         let mut dropped_transcripts = Vec::new();
         let active_server = crate::servers::runtime::active(s).clone();
-        let other_shown = windows::other_windows_shown(&s.window.id, &active_server);
+        let mut other_shown = windows::other_windows_shown(&s.window.id, &active_server);
+        crate::view::splits::keep(s, &active_server, &mut other_shown);
         let to_drop = {
             let same_srv = |srv: &ServerKey| crate::servers::runtime::same_peer_key(srv, &active_server);
             let held_opening = s.opening.as_ref().and_then(|o| match &o.from {

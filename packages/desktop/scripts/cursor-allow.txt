@@ -14,6 +14,7 @@ apps/desktop/src/plugin_host/native/browser/viewport.rs | ResizeNwse+ResizeNesw 
 apps/desktop/src/plugin_host/native/sidebar.rs | ResizeColumn | 1 | a plugin panel's sidebar edge: packages/ui/src/components/resize-handle.css:41 col-resize (session-review-v2.tsx:186)
 apps/desktop/src/plugin_host/ui/split_pane.rs | ResizeColumn+ResizeRow | 1 | a plugin split pane's resize divider: packages/ui/src/components/resize-handle.css:41,68 col-resize / row-resize
 apps/desktop/src/shell/view/sidebar.rs | ResizeColumn | 1 | the sidebar's edge: packages/ui/src/components/resize-handle.css:41 col-resize (packages/app/src/shell/shell.tsx:300)
+apps/desktop/src/shell/view/splits.rs | ResizeColumn+ResizeRow | 1 | chat dividers: packages/ui/src/components/resize-handle.css:41,68 col-resize / row-resize
 features/panels/src/view/mod.rs | ResizeColumn | 1 | the side panel's edge: packages/ui/src/components/resize-handle.css:41 col-resize (packages/app/src/runtime/plugin/side-region.tsx:143)
 features/panels/src/view/mod.rs | ResizeRow | 1 | the splitter between the side panel's two panes: packages/ui/src/components/resize-handle.css:68 row-resize (packages/app/src/session/screen.tsx:574)
 features/panels/src/dock.rs | ResizeRow | 1 | the bottom dock's (terminal's) top edge: packages/ui/src/components/resize-handle.css:68 row-resize (packages/app/src/session/screen.tsx:505)
@@ -107,7 +108,7 @@ features/mcp/src/view.rs | selectable | 1 | a server's error text: packages/ui/s
 features/connect/src/steps/auth.rs | selectable | 2 | the code and the command's output a person copies: packages/app/src/servers/connect/screen.css:106 user-select: all
 apps/desktop/src/workspace/servers/connect_screen/view.rs | selectable | 1 | the `opencode pair` command a person copies: packages/app/src/servers/connect/screen.css:106 user-select: all
 features/connect/src/usage_limit.rs | selectable | 1 | the usage limit's detail: packages/app/src/providers/connect/chatgpt-usage-limit.tsx:73 select-text
-apps/desktop/src/plugin_host/runtime/trust.rs | selectable | 1 | a plugin's origin in the trust prompt: ours only (no official counterpart); kept so the path can be copied
 features/browser/src/prompts/view.rs | selectable | 1 | a page prompt's message: packages/gui-plugins/src/browser/refusal-bar.tsx:102 select-text
 apps/desktop/src/session/composer/location_missing/view.rs | selectable | 1 | the missing location's path: packages/app/src/session/composer/location-missing.css:46 user-select: text
 features/automations/src/parts.rs | selectable | 1 | Automations inspector content box (prompt/code/output): packages/app/src/automations/view.tsx:251 select-text
+features/subagents/src/shells/view.rs | selectable | 1 | background shell/script detail output in the activity popover: packages/app/src/session/composer/activity-chips.css:225-250 pre code (browser default user-select: text)

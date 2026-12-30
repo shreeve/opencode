@@ -150,6 +150,8 @@ pub trait RestoreHost: opencode_kernel::AppEnv {
     fn swap_composer_mode_draft(&mut self, _from: Option<&str>, _to: Option<&str>) {}
     /// All parked `(draft_key, Mode)` entries (`add.parked`).
     fn parked_composer_modes(&self) -> Vec<(String, Mode)> { Vec::new() }
+    /// Parked documents that still need their attachment thumbnails on screen.
+    fn visible_parked_drafts(&self) -> Vec<String> { Vec::new() }
 
     /// Inline file/image attachments currently in the composer.
     fn attach_files(&self) -> &[Attachment] { &[] }
@@ -280,6 +282,9 @@ pub trait RestoreHost: opencode_kernel::AppEnv {
     fn session_title(&self, _id: &str) -> Option<&str> { None }
     /// Last-updated timestamp (`SessionInfo::updated`) of session `id`, if loaded.
     fn session_updated(&self, _id: &str) -> Option<i64> { None }
+    /// Current metadata for session `id` on `server` to mirror into local full-text search.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn copy_session_meta(&self, _server: &ServerKey, _id: &str) -> Option<opencode_storage::native::search::SessionMeta> { None }
 
     /// Loaded transcript for session `id`, if in memory.
     fn transcript(&self, _id: &str) -> Option<&Transcript> { None }

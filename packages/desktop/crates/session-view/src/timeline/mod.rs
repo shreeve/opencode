@@ -347,7 +347,8 @@ mod timeline_ops {
         fn timeline_tiles(&self) -> bool;
         fn has_running_subagent(&self, session: &str) -> bool;
         fn drawn_running_subagent(&self, session: &str, wake: bool) -> Option<bool>;
-        fn layout(&self, p: &Pal, sk: &str) -> LayoutInfo;
+        fn is_primary_session(&self, id: &str) -> bool;
+        fn layout(&self, p: &Pal, sk: &str, primary: bool) -> LayoutInfo;
         fn row_ctx(&self, p: &Pal, id: &str, t: Option<&Transcript>, a: (f32, u64, f32, Option<usize>)) -> TimelineRowCtx;
         fn settling_row(&self, id: &str) -> Option<Box<str>>;
         fn has_transcript_version(&self, id: &str) -> bool;
@@ -395,7 +396,8 @@ mod timeline_ops {
         fn timeline_tiles(&self) -> bool { <S as TimelineHost>::timeline_tiles(self) }
         fn has_running_subagent(&self, session: &str) -> bool { <S as TimelineHost>::has_running_subagent(self, session) }
         fn drawn_running_subagent(&self, session: &str, wake: bool) -> Option<bool> { <S as TimelineHost>::drawn_running_subagent(self, session, wake) }
-        fn layout(&self, p: &Pal, sk: &str) -> LayoutInfo { row_height::layout(self, p, sk) }
+        fn is_primary_session(&self, id: &str) -> bool { crate::genui::is_primary_session(self, Some(id)) }
+        fn layout(&self, p: &Pal, sk: &str, primary: bool) -> LayoutInfo { row_height::layout(self, p, sk, primary) }
         fn row_ctx(&self, p: &Pal, id: &str, t: Option<&Transcript>, (sticky, layout, fade, latest): (f32, u64, f32, Option<usize>)) -> TimelineRowCtx {
             TimelineRowCtx::new(self, p, id, t, sticky, layout, fade, latest)
         }
@@ -515,30 +517,38 @@ fn estimate_virtual_height_ops(s: &dyn timeline_ops::TimelineOps, env: &Timeline
 #[inline]
 pub fn timeline<S: TimelineHost>(s: &S, p: &Pal, id: &str, t: Option<&Transcript>, lane: f32, header: Option<El>) -> El {
     let top = if header.is_some() { crate::style::HEADER_H } else { 0.0 };
-    timeline_inner(s, p, id, t, lane, top, header)
+    timeline_inner_ops(s, p, id, t, (lane, top, View::Interactive(header)))
 }
 
 /// The timeline with an explicit top header clearance `top` (`HEADER_H` when a stationary
 /// identity header sits above the viewport, else `0.0`).
 #[inline]
 pub fn timeline_with_top<S: TimelineHost>(s: &S, p: &Pal, id: &str, t: Option<&Transcript>, lane: f32, top: f32) -> El {
-    timeline_inner(s, p, id, t, lane, top, None)
+    timeline_inner_ops(s, p, id, t, (lane, top, View::Interactive(None)))
 }
 
-#[inline]
-fn timeline_inner<S: TimelineHost>(
-    s: &S, p: &Pal, id: &str, t: Option<&Transcript>, lane: f32, top: f32, header: Option<El>,
-) -> El {
-    timeline_inner_ops(s, p, id, t, (lane, top, header))
+/// The host handles activation; the preview keeps its own virtual rows and scrollport.
+pub fn preview<S: TimelineHost>(s: &S, p: &Pal, id: &str, t: Option<&Transcript>, lane: f32, top: f32) -> El {
+    timeline_inner_ops(s, p, id, t, (lane, top, View::Preview))
+}
+
+enum View {
+    Interactive(Option<El>),
+    Preview,
 }
 
 #[inline(never)]
 fn timeline_inner_ops(
-    s: &dyn timeline_ops::TimelineOps, p: &Pal, id: &str, t: Option<&Transcript>, (lane, top, header): (f32, f32, Option<El>),
+    s: &dyn timeline_ops::TimelineOps, p: &Pal, id: &str, t: Option<&Transcript>, (lane, top, view): (f32, f32, View),
 ) -> El {
+    let (header, interactive) = match view {
+        View::Interactive(header) => (header, true),
+        View::Preview => (None, false),
+    };
     let t = t.filter(|_| !s.ends().due(id));
+    let primary = s.is_primary_session(id);
     let (prep, stack_base) = chrome::prepare_timeline(
-        p, id, (t.is_some(), lane, top, header.is_some()),
+        p, id, (t.is_some(), lane, top, header.is_some(), primary),
         &chrome::TimelinePrepHooks {
             knobs: &|| s.knobs(),
             software_decorative_reduced: &|| s.software_decorative_reduced(),
@@ -569,7 +579,7 @@ fn timeline_inner_ops(
         let vp = chrome::prepare_virtual_env(
             p, &prep,
             &chrome::VirtualEnvHooks {
-                layout: &|sk| s.layout(p, sk),
+                layout: &|sk| s.layout(p, sk, primary),
                 row_ctx: &|layout| s.row_ctx(p, id, t, (prep.sticky, layout, prep.word_fade, latest_copy)),
                 settling_row: &|| s.settling_row(id),
                 has_transcript_version: &|| s.has_transcript_version(id),
@@ -601,10 +611,9 @@ fn timeline_inner_ops(
             attach_retry: &|btn| s.attach_retry(btn, Rc::clone(&prep.session_id)),
         });
     }
-    s.attach_viewport_events(
-        chrome::timeline_viewport_shell(&prep.marks, prep.scroll_key, top, header, prep.more_above, prep.assistive, stack),
-        prep.session_id,
-    )
+    let stack = if interactive { stack } else { stack.inert() };
+    let viewport = chrome::timeline_viewport_shell(&prep.marks, prep.scroll_key, top, header, prep.more_above, prep.assistive, stack);
+    if interactive { s.attach_viewport_events(viewport, prep.session_id) } else { viewport }
 }
 
 /// Transcript `t`'s rows, top to bottom, projected afresh ([`rows`] keeps them while what they

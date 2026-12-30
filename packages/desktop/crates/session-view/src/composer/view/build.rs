@@ -74,6 +74,7 @@ impl<S: ComposerHost> ComposerOps for S {
     fn composer_face_bare(&self) -> bool { <S as ComposerHost>::composer_face_bare(self) }
     fn composer_border_underlay(&self) -> bool { <S as ComposerHost>::composer_border_underlay(self) }
     fn build_editor_scroll(&self, p: &Pal, viewport: El, pad: El) -> El {
+        let viewport = self.composer_viewport(viewport);
         crate::scroller::scroller("editor-scroll")
             .bar(crate::scroller::Bar::Styled(crate::scroller::native_bar(p)))
             .build::<S>(p, viewport, pad)
@@ -195,7 +196,7 @@ pub(super) fn prompt_pad_version(
         (&f.mime, &f.name, &f.path).hash(&mut h);
     }
     (
-        (p.theme, p.generation, p.dark, p.forced, p.readable, opencode_ui::readability::stamp()),
+        (p.theme, p.generation, p.dark, p.forced, p.readable, opencode_ui::readability::stamp(), opencode_ui::glass::stamp()),
         (opencode_ui::style::touch_controls(), opencode_ui::keymap::overrides::version(), opencode_i18n::locale().id()),
         (prep.shell, prep.fade, prep.empty, prep.assistive, prep.spellcheck, prep.smart_period, prep.text_replacement),
         (prep.ghost, &prep.placeholder.0, prep.active_popup, prep.active_option.as_deref()),

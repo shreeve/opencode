@@ -40,6 +40,9 @@ it.live("reports full_codemode on by default in dev builds", () =>
         full_codemode: true,
         mcp_apps: true,
         sidebar_multi_select: true,
+        side_threads: true,
+        split_sessions: true,
+        remote_gui_plugins: false,
       },
     })
   }),
@@ -52,6 +55,9 @@ it.live("reports full_codemode off by default in releases", () =>
       full_codemode: false,
       mcp_apps: false,
       sidebar_multi_select: false,
+      side_threads: false,
+      split_sessions: false,
+      remote_gui_plugins: false,
     })
   }),
 )
@@ -64,11 +70,17 @@ it.live("follows the project's opencode.json", () =>
       full_codemode: true,
       mcp_apps: false,
       sidebar_multi_select: false,
+      side_threads: false,
+      split_sessions: false,
+      remote_gui_plugins: false,
     })
     expect(off.body.data).toEqual({
       full_codemode: false,
       mcp_apps: true,
       sidebar_multi_select: true,
+      side_threads: true,
+      split_sessions: true,
+      remote_gui_plugins: false,
     })
   }),
 )
@@ -77,19 +89,25 @@ it.live("lets OPENCODE_FLAGS override config", () =>
   Effect.gen(function* () {
     const on = yield* request({
       channel: "latest",
-      overrides: "full_codemode",
+      overrides: "full_codemode,split_sessions",
       project: { experimental: { full_codemode: false } },
     })
-    const off = yield* request({ channel: "dev", overrides: "-full_codemode" })
+    const off = yield* request({ channel: "dev", overrides: "-full_codemode,-split_sessions" })
     expect(on.body.data).toEqual({
       full_codemode: true,
       mcp_apps: false,
       sidebar_multi_select: false,
+      side_threads: false,
+      split_sessions: true,
+      remote_gui_plugins: false,
     })
     expect(off.body.data).toEqual({
       full_codemode: false,
       mcp_apps: true,
       sidebar_multi_select: true,
+      side_threads: true,
+      split_sessions: false,
+      remote_gui_plugins: false,
     })
   }),
 )
@@ -97,6 +115,13 @@ it.live("lets OPENCODE_FLAGS override config", () =>
 it.live("only reports allowlisted flags", () =>
   Effect.gen(function* () {
     const result = yield* request({ channel: "dev", overrides: "all" })
-    expect(Object.keys(result.body.data)).toEqual(["full_codemode", "mcp_apps", "sidebar_multi_select"])
+    expect(Object.keys(result.body.data)).toEqual([
+      "full_codemode",
+      "mcp_apps",
+      "sidebar_multi_select",
+      "side_threads",
+      "split_sessions",
+      "remote_gui_plugins",
+    ])
   }),
 )
